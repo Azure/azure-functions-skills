@@ -110,6 +110,7 @@ function copySkillAssets(skill: Skill, skillDir: string): void {
   if (skill.referencesDir) copyDirRecursive(skill.referencesDir, join(skillDir, 'references'));
   if (skill.scriptsDir) copyDirRecursive(skill.scriptsDir, join(skillDir, 'scripts'));
   if (skill.assetsDir) copyDirRecursive(skill.assetsDir, join(skillDir, 'assets'));
+  if (skill.playbooksDir) copyDirRecursive(skill.playbooksDir, join(skillDir, 'playbooks'));
 }
 
 function copyDirRecursive(source: string, destination: string): void {

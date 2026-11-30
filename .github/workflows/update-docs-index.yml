@@ -55,5 +55,5 @@ jobs:
           if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
               --title "chore: update the bundled Learn docs index" \
-              --body "Automated daily refresh of templates/skills/azure-functions-app/assets/learn-index.json.gz from MicrosoftDocs/azure-docs (CC BY 4.0)."
+              --body "Automated daily refresh of templates/skills/azure-functions/assets/learn-index.json.gz from MicrosoftDocs/azure-docs (CC BY 4.0)."
           fi

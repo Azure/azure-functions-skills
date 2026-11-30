@@ -8,11 +8,11 @@
 
 Azure Functions Skills equips your coding agent with Functions-specific knowledge — trigger/binding patterns, language anti-patterns, runtime versions, deployment best practices — so the agent gives accurate guidance instead of generic advice.
 
-It is **focused on Azure Functions**. The `azure-functions-app` skill lets the agent find, inspect, configure, deploy, operate, and monitor Function Apps by calling Azure REST APIs directly, so routine tasks do not require the Azure portal.
+It is **focused on Azure Functions**. The `azure-functions` skill lets the agent do every Azure Functions task without the Azure portal: create projects and functions from official templates, run and verify them locally, create apps and deploy code, find, inspect, configure, network, diagnose, monitor, and operate Function Apps, and, when asked, review a project or app or migrate it. It calls Azure REST APIs directly through a bundled Node.js tool and grounds answers in a cached Microsoft Learn index.
 
 ## Prerequisites
 
-**Node.js 20+** is necessary for the companion CLI. Skills that call Azure need the Azure CLI signed in (`az login`); they use `az rest` and `curl` only.
+**Node.js 20+** is necessary for the companion CLI. Skills that call Azure need a sign-in with the Azure CLI (`az login`) or the Azure Developer CLI (`azd auth login`); the bundled tool uses that token to call Azure REST APIs. Local development also needs Azure Functions Core Tools; `env check` reports what is missing.
 
 ## Quick Start
 
@@ -145,7 +145,7 @@ For contributor guidance on the product boundary between Azure Skills and Azure 
 | Skill | Purpose |
 | --- | --- |
 | [`azure-functions-help`](templates/skills/azure-functions-help/SKILL.md) | Discover and route to the best Azure Functions skill |
-| [`azure-functions-app`](templates/skills/azure-functions-app/SKILL.md) | Find, inspect, configure, deploy, operate, and monitor Function Apps through Azure REST APIs (portal parity) |
+| [`azure-functions`](templates/skills/azure-functions/SKILL.md) | Every standard Azure Functions task from the agent: create, run locally, deploy, inspect, configure, network, diagnose, monitor, operate, review, and migrate (portal parity) |
 | [`azure-functions-hosted-skills`](templates/skills/azure-functions-hosted-skills/SKILL.md) | Build cloud-hosted, event-driven intelligent capabilities with Markdown, Functions triggers, code, tools, HTTP, and MCP |
 | [`azure-functions-hosted-skills-migrate`](templates/skills/azure-functions-hosted-skills-migrate/SKILL.md) | Explicit use by name only: migrate existing skills, chat workflows, agents, code, or instructions; compare Connector/MCP/Python tools, deploy, and test |
 | [`azure-functions-connector-create`](templates/skills/azure-functions-connector-create/SKILL.md) | Create and authorize least-privilege Connector Namespace connections for Hosted Skills |

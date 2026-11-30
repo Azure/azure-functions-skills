@@ -96,6 +96,33 @@ export async function writeArm(context: ToolContext, step: PlanStep, checkComman
   }
 }
 
+const MAX_LIST_PAGES = 50;
+
+/** GETs an ARM list and follows every `nextLink`. Throws rather than return a partial list. */
+export async function armList<T>(client: AzureClient, path: string, apiVersion: string): Promise<T[]> {
+  let page = await client.arm<{ value?: T[]; nextLink?: string }>('GET', path, apiVersion);
+  const items = [...(page.value ?? [])];
+  for (let count = 1; page.nextLink; count++) {
+    if (count >= MAX_LIST_PAGES || !page.nextLink.startsWith(`${ARM_ENDPOINT}/`)) {
+      throw new ToolError(EXIT.azure, `The list at ${path} could not be read completely.`);
+    }
+    page = await client.request<{ value?: T[]; nextLink?: string }>('GET', page.nextLink, ARM_RESOURCE);
+    items.push(...(page.value ?? []));
+  }
+  return items;
+}
+
+/** Returns true only when the resource reads back as 404; other errors are rethrown. */
+export async function isGone(read: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await read();
+    return false;
+  } catch (error) {
+    if (error instanceof AzureError && error.httpStatus === 404) return true;
+    throw error;
+  }
+}
+
 export async function tryRead<T>(read: () => Promise<T>): Promise<T | undefined> {
   try {
     return await read();

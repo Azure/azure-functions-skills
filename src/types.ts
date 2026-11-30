@@ -13,6 +13,7 @@ export interface Skill {
   referencesDir: string | null;
   scriptsDir: string | null;
   assetsDir: string | null;
+  playbooksDir: string | null;
 }
 
 export interface McpServer {

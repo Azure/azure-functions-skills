@@ -2,13 +2,13 @@ import { execFile } from 'node:child_process';
 import { EXIT, ToolError } from './output.js';
 import type { TokenProvider } from './azure.js';
 
-export type CommandRunner = (command: string, args: readonly string[]) => Promise<{ ok: boolean; stdout: string }>;
+export type CommandRunner = (command: string, args: readonly string[]) => Promise<{ ok: boolean; stdout: string; stderr?: string }>;
 
-/** Runs `az` or `azd`; Windows needs a shell because both are `.cmd` shims. Arguments are fixed strings from this tool. */
+/** Runs a local CLI such as `az`; Windows needs a shell for `.cmd` shims. Arguments are fixed strings from this tool. */
 export const runCommand: CommandRunner = (command, args) =>
   new Promise(resolve => {
-    execFile(command, [...args], { shell: process.platform === 'win32', windowsHide: true, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      resolve({ ok: !error, stdout: String(stdout) });
+    execFile(command, [...args], { shell: process.platform === 'win32', windowsHide: true, maxBuffer: 1024 * 1024, timeout: 60_000 }, (error, stdout, stderr) => {
+      resolve({ ok: !error, stdout: String(stdout), stderr: String(stderr) });
     });
   });
 

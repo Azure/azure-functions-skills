@@ -19,7 +19,7 @@ export default [
       'lib/**',
       'node_modules/**',
       '.github/plugins/**/hooks/runtime/**',
-      '.github/plugins/**/scripts/functions-app.mjs',
+      '.github/plugins/**/scripts/functions.mjs',
       'coverage/**',
     ],
   },

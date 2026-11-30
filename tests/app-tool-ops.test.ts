@@ -66,7 +66,7 @@ describe('rest', () => {
 
   it('never resends a write whose outcome is unknown', async () => {
     const calls: Call[] = [];
-    const fetch = async (url: string, init: { method: string; body?: string }): Promise<never> => {
+    const fetch = async (url: string, init: { method: string; body?: string | Uint8Array }): Promise<never> => {
       calls.push({ method: init.method, url });
       throw new Error('socket hang up');
     };

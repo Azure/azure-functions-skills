@@ -19,8 +19,9 @@ code, or instructions to a Hosted Skill, recommend
 `azure-functions-hosted-skills-migrate`. For a new capability with no existing workflow, use
 `azure-functions-hosted-skills`.
 
-For finding, inspecting, configuring, deploying, operating, or monitoring a standard Function App
-from the agent instead of the Azure portal, recommend `azure-functions-app`.
+For any standard Function App task from the agent instead of the Azure portal, recommend
+`azure-functions`: create projects and functions, run locally, create apps and deploy, find,
+inspect, configure, network, diagnose, monitor, operate, and, when asked, review or migrate.
 
 Exception: `azure-functions-hosted-skills-migrate` requires the user to name the selected skill
 and ask to use or resume it. For an unnamed migration request, recommend the matching skill and

@@ -35,14 +35,18 @@ export function response(status: number, body: unknown, headers: Record<string, 
         }
       : null,
     headers: { get: name => headers[name.toLowerCase()] ?? null },
-    text: async () => (body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)),
+    text: async () => (body === undefined ? '' : typeof body === 'string' ? body : body instanceof Uint8Array ? Buffer.from(body).toString('utf-8') : JSON.stringify(body)),
+    arrayBuffer: async () => {
+      const bytes = body instanceof Uint8Array ? body : encoder.encode(typeof body === 'string' ? body : JSON.stringify(body ?? ''));
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    },
   };
 }
 
 /** Answers each call with the first matching route, or 404. */
 export function fakeFetch(routes: Route[], calls: Call[] = []): FetchLike {
   return async (url, init) => {
-    const call: Call = { method: init.method, url, body: init.body ? parseBody(init.body) : undefined, headers: init.headers };
+    const call: Call = { method: init.method, url, body: typeof init.body === 'string' ? (init.body ? parseBody(init.body) : undefined) : init.body, headers: init.headers };
     calls.push(call);
     for (const route of routes) {
       const hit = route(call);

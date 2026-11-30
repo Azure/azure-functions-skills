@@ -5,7 +5,7 @@ import type { TelemetryRuntime } from './telemetry-runtime.js';
 
 /**
  * Load all skills from the skills directory.
- * Each skill dir contains SKILL.md with YAML frontmatter and optional references/, scripts/, or assets/ subdirs.
+ * Each skill dir contains SKILL.md with YAML frontmatter and optional references/, scripts/, assets/, or playbooks/ subdirs.
  */
 export function loadSkills(skillsDir: string): Skill[] {
   const dirs = readdirSync(skillsDir, { withFileTypes: true })
@@ -29,6 +29,10 @@ export function loadSkills(skillsDir: string): Skill[] {
     const assetsDir =
       existsSync(assetsPath) && statSync(assetsPath).isDirectory() ? assetsPath : null;
 
+    const playbooksPath = join(base, 'playbooks');
+    const playbooksDir =
+      existsSync(playbooksPath) && statSync(playbooksPath).isDirectory() ? playbooksPath : null;
+
     return {
       id: frontmatter.name || dir,
       title: frontmatter.title || toTitle(frontmatter.name || dir),
@@ -39,6 +43,7 @@ export function loadSkills(skillsDir: string): Skill[] {
       referencesDir,
       scriptsDir,
       assetsDir,
+      playbooksDir,
     };
   });
 }
@@ -134,8 +139,8 @@ export interface AppTool {
 }
 
 /** The skill that carries the app tool, so plugin and skill-only installs both receive it. */
-export const APP_TOOL_SKILL_ID = 'azure-functions-app';
-export const APP_TOOL_FILE = join('scripts', 'functions-app.mjs');
+export const APP_TOOL_SKILL_ID = 'azure-functions';
+export const APP_TOOL_FILE = join('scripts', 'functions.mjs');
 
 /** Published packages ship the built tool, not its source or the bundler. */
 export function loadAppTool(pluginDir: string): AppTool {

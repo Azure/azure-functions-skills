@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { durationFlag, parseArgs } from '../src/tools/app/args.js';
 import { AzureClient, type FetchLike } from '../src/tools/app/azure.js';
@@ -212,6 +212,40 @@ describe('runCli', () => {
     expect(envelope(result.output).summary).toMatch(/--app/);
   });
 
+  it('rejects an unknown flag before any call and suggests the closest one', async () => {
+    const calls: Call[] = [];
+    const result = await runCli(['templates', 'list', '--language', 'python'], deps(fakeFetch([], calls)));
+    expect(result.exitCode).toBe(EXIT.usage);
+    expect(envelope(result.output).summary).toMatch(/--language.*--lang/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('accepts every flag a command reads', () => {
+    const dir = join(process.cwd(), 'src', 'tools', 'app', 'commands');
+    const allowed = new Set(['app', 'slot', 'resource-group', 'subscription', 'approve', 'lean', 'help']);
+    for (const command of COMMANDS) for (const match of command.usage.matchAll(/--([a-z][a-z0-9-]*)/g)) allowed.add(match[1]);
+    const read = /(?:stringFlag|boolFlag|requireFlag|listFlag|intFlag|durationFlag)\(\s*args,\s*'([a-z0-9-]+)'|flags\.get\('([a-z0-9-]+)'\)/g;
+    const missing = readdirSync(dir).filter(file => file.endsWith('.ts')).flatMap(file =>
+      [...readFileSync(join(dir, file), 'utf8').matchAll(read)].map(match => match[1] ?? match[2]).filter(name => !allowed.has(name)).map(name => `${file}: --${name}`));
+    expect(missing).toEqual([]);
+  });
+
+  it('uses only accepted flags in the skill and playbook examples', () => {
+    const root = join(process.cwd(), 'templates', 'skills', 'azure-functions');
+    const files = [join(root, 'SKILL.md'), ...readdirSync(join(root, 'playbooks')).map(file => join(root, 'playbooks', file))];
+    const names = COMMANDS.map(command => command.name).sort((a, b) => b.length - a.length);
+    const bad: string[] = [];
+    for (const file of files) {
+      for (const [, code] of readFileSync(file, 'utf8').matchAll(/`([^`]+)`/g)) {
+        const spec = COMMANDS.find(command => command.name === names.find(name => code === name || code.startsWith(`${name} `)));
+        if (!spec) continue;
+        const usage = new Set(['lean', 'help', 'slot', 'resource-group', 'subscription', ...[...spec.usage.matchAll(/--([a-z][a-z0-9-]*)/g)].map(match => match[1])]);
+        for (const flag of parseArgs(code.replace(/[()|\\]/g, ' ').split(/\s+/).filter(Boolean)).flags.keys()) if (!usage.has(flag)) bad.push(`${file}: ${spec.name} --${flag}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('lists settings with secrets redacted and reports unresolved Key Vault references', async () => {
     const fetch = fakeFetch([
       on('POST', '/config/appsettings/list', { properties: { API_KEY: 'plain-secret', REF: '@Microsoft.KeyVault(SecretUri=https://kv.vault.azure.net/secrets/a/)', MODE: 'prod' } }),
@@ -261,10 +295,23 @@ describe('runCli', () => {
   });
 });
 
-describe('SKILL.md command table', () => {
+describe('azure-functions SKILL.md', () => {
+  const skillDir = join('templates', 'skills', 'azure-functions');
+  const skill = readFileSync(join(skillDir, 'SKILL.md'), 'utf8');
+
   it('documents every tool command', () => {
-    const skill = readFileSync(join('templates', 'skills', 'azure-functions-app', 'SKILL.md'), 'utf8');
     const missing = COMMANDS.map(command => command.name).filter(name => !skill.includes(`| \`${name}`));
     expect(missing).toEqual([]);
+  });
+
+  it('stays a thin router', () => {
+    expect(Buffer.byteLength(skill, 'utf8')).toBeLessThanOrEqual(9000);
+  });
+
+  it('links every playbook, and every link resolves', () => {
+    const files = readdirSync(join(skillDir, 'playbooks')).filter(name => name.endsWith('.md')).sort();
+    const linked = [...skill.matchAll(/\(playbooks\/([a-z0-9-]+\.md)\)/g)].map(match => match[1]);
+    expect(files.length).toBeGreaterThan(0);
+    expect([...new Set(linked)].sort()).toEqual(files);
   });
 });

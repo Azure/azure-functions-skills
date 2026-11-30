@@ -117,6 +117,7 @@ function expectWorkflowAssets(root: string, skillsPath: string): void {
   for (const path of [
     join(skill, 'references', 'dynamic-workflows.md'),
     join(skill, 'assets', 'infra', 'app', 'durable-task-scheduler.bicep'),
+    join('azure-functions', 'playbooks', 'inspect.md'),
   ]) {
     expect(readFileSync(join(root, skillsPath, path), 'utf-8'))
       .toBe(readFileSync(join(TEMPLATES_DIR, 'skills', path), 'utf-8'));
@@ -135,13 +136,13 @@ function expectLocalTelemetry(root: string, hooksPath: string, skillsPath: strin
     expect(content).not.toMatch(/\b(?:npx|npm|curl|wget)\b/);
   }
   for (const path of [
-    join(skillsPath, 'azure-functions-app', 'SKILL.md'),
+    join(skillsPath, 'azure-functions', 'playbooks', 'deploy.md'),
     join(skillsPath, 'azure-functions-hosted-skills', 'SKILL.md'),
     join(skillsPath, 'azure-functions-hosted-skills', 'references', 'infra-and-deployment.md'),
   ]) {
     const content = readFileSync(join(root, path), 'utf-8');
     expect(content).not.toContain('Automatic plugin telemetry is temporarily disabled.');
-    if (path.endsWith('infra-and-deployment.md') || path.includes('azure-functions-app')) {
+    if (path.endsWith('infra-and-deployment.md') || path.endsWith('deploy.md')) {
       expect(content).toContain('telemetry.mjs');
       expect(content).toContain('deployment-observed');
       expect(content).not.toContain('npx -y @azure/functions-skills');

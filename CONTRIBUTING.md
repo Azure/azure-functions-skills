@@ -108,8 +108,8 @@ Because skills are loaded by an LLM agent that may run with elevated permissions
 Conventional commits are preferred but not strictly enforced. Use the imperative mood:
 
 ```text
-feat: add slot swap guidance to azure-functions-app
-fix: correct Flex Consumption deploy endpoint in azure-functions-app
+feat: add slot swap guidance to azure-functions
+fix: correct Flex Consumption deploy endpoint in azure-functions
 docs: rewrite README with focused topics + linked references
 ```
 

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { extractOperations, type IndexedOperation, type SwaggerSpec } from './api-index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUTPUT = join(ROOT, 'templates', 'skills', 'azure-functions-app', 'references', 'api-index.json');
+const OUTPUT = join(ROOT, 'templates', 'skills', 'azure-functions', 'references', 'api-index.json');
 const REPO = 'Azure/azure-rest-api-specs';
 const WEB_API_VERSION = '2024-11-01';
 const WEB_SPEC_DIR = `specification/web/resource-manager/Microsoft.Web/AppService/stable/${WEB_API_VERSION}`;

@@ -16,11 +16,13 @@ export interface HttpResponse {
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
+  /** Raw bytes, for archives such as template tarballs. */
+  arrayBuffer?(): Promise<ArrayBuffer>;
   /** Present on real fetch responses; used only for bounded streaming reads. */
   body?: { getReader(): StreamReader } | null;
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<HttpResponse>;
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string | Uint8Array; signal?: AbortSignal }) => Promise<HttpResponse>;
 export type TokenProvider = (resource: string) => Promise<string>;
 
 export interface AzureClientDeps {
@@ -33,8 +35,8 @@ export interface RequestOptions {
   body?: unknown;
   /** Reads are retried on throttling and transient server errors; writes never are. */
   idempotent?: boolean;
-  /** Sent as-is instead of JSON (for example a Kudu VFS file). */
-  rawBody?: string;
+  /** Sent as-is instead of JSON (for example a Kudu VFS file or a zip package). Set Content-Type in `headers`. */
+  rawBody?: string | Uint8Array;
   headers?: Record<string, string>;
 }
 

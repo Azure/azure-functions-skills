@@ -10,7 +10,7 @@ import type { LearnArticle, LearnIndex } from '../tools/app/learn.js';
 import { buildArticle } from './docs-index.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUTPUT = join(ROOT, 'templates', 'skills', 'azure-functions-app', 'assets', 'learn-index.json.gz');
+const OUTPUT = join(ROOT, 'templates', 'skills', 'azure-functions', 'assets', 'learn-index.json.gz');
 const REPOSITORY = 'MicrosoftDocs/azure-docs';
 /** Folders indexed recursively: Functions itself plus Durable Functions and its Durable Task Scheduler backend. */
 const ARTICLE_DIRS = ['articles/azure-functions', 'articles/durable-task/durable-functions', 'articles/durable-task/common', 'articles/durable-task/scheduler'];

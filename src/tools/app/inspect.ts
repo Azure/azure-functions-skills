@@ -27,6 +27,13 @@ export interface Site {
   };
 }
 
+export interface IpRestriction {
+  name?: string;
+  ipAddress?: string;
+  action?: string;
+  priority?: number;
+}
+
 export interface SiteConfig {
   properties: {
     linuxFxVersion?: string;
@@ -42,6 +49,10 @@ export interface SiteConfig {
     functionAppScaleLimit?: number | null;
     minimumElasticInstanceCount?: number | null;
     vnetRouteAllEnabled?: boolean;
+    remoteDebuggingEnabled?: boolean;
+    ipSecurityRestrictions?: IpRestriction[] | null;
+    scmIpSecurityRestrictions?: IpRestriction[] | null;
+    ipSecurityRestrictionsDefaultAction?: string | null;
   };
 }
 
@@ -63,7 +74,7 @@ export function scmHost(site: Site): string | undefined {
   return site.properties.hostNameSslStates?.find(state => state.hostType === 'Repository')?.name;
 }
 
-function runtimeOf(site: Site, config: SiteConfig, settings: Record<string, string>): { stack?: string; version?: string } {
+export function runtimeOf(site: Site, config: SiteConfig, settings: Record<string, string>): { stack?: string; version?: string } {
   const flex = site.properties.functionAppConfig?.runtime;
   if (flex?.name) return { stack: flex.name, version: flex.version };
   const fx = config.properties.linuxFxVersion;

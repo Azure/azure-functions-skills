@@ -17,5 +17,5 @@ Each skill suite is in `evals/<skill-name>/`. The folder contains `eval.yaml` in
 Vally format, the fixtures, and a `README.md` that tells what the suite checks and how
 to run it with `vally eval`.
 
-No suites are checked in yet. The `azure-functions-app` portal-parity map in
-`templates/skills/azure-functions-app/references/portal-parity.md` is the planned scenario list.
+No suites are checked in yet. The `azure-functions` portal-parity map in
+`templates/skills/azure-functions/references/portal-parity.md` is the planned scenario list.

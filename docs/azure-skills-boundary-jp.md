@@ -1,6 +1,6 @@
 # Azure Skills と Azure Functions Skills の役割分担
 
-> **v2 プロトタイプの注記**: このブランチでは標準 Azure Functions 向けスキル（setup、create、deploy、diagnostics、doctor、best-practices、health-status、inventory、common、update）を削除し、Azure REST API を直接呼び出す `azure-functions-app` に置き換えています（コードのデプロイも含む）。以下は v1 の境界の記録です。削除済みスキルへのルーティングには従わず、標準の Function App 作業は `azure-functions-app` にルーティングしてください。Hosted Skills と Connector スキルの境界は変わりません。`azure-functions-app` は Azure Skills（`azure-prepare`、`azure-validate`、`azure-deploy` など）に依存・委譲せず、標準 Function App の作成、デプロイ、確認、運用を自身で担当します。
+> **v2 プロトタイプの注記**: このブランチでは標準 Azure Functions 向けスキル（setup、create、deploy、diagnostics、doctor、best-practices、health-status、inventory、common、update）を削除し、Azure REST API を直接呼び出す `azure-functions` に置き換えています（コードのデプロイも含む）。以下は v1 の境界の記録です。削除済みスキルへのルーティングには従わず、標準の Function App 作業は `azure-functions` にルーティングしてください。Hosted Skills と Connector スキルの境界は変わりません。`azure-functions` は Azure Skills（`azure-prepare`、`azure-validate`、`azure-deploy` など）に依存・委譲せず、標準 Function App の作成、デプロイ、確認、運用を自身で担当します。旧 doctor と best-practices のチェックは `review` playbook に、旧 `azure-functions-update` のシナリオは `migrate` playbook に統合され、どちらも明示的な依頼があったときだけ開始します。
 
 作成日: 2026-05-21
 

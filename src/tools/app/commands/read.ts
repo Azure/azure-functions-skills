@@ -62,7 +62,12 @@ export function instrumentationKeyOf(settings: Record<string, string>): string |
   return GUID.test(key) ? key : undefined;
 }
 
-async function findAppInsights(client: AzureClient, app: AppTarget, explicit: string | undefined): Promise<string> {
+/** Default Application Insights cloud_RoleName: the site name, suffixed with `-<slot>` for a slot. */
+export function roleName(app: AppTarget): string {
+  return app.slot ? `${app.name}-${app.slot}` : app.name;
+}
+
+export async function findAppInsights(client: AzureClient, app: AppTarget, explicit: string | undefined): Promise<string> {
   if (explicit) {
     if (!AI_COMPONENT_ID.test(explicit)) throw new ToolError(EXIT.usage, '--app-insights must be a Microsoft.Insights/components resource ID.');
     return explicit;
@@ -238,7 +243,7 @@ export const readCommands: CommandSpec[] = [
       const since = durationFlag(args, 'since', '1h');
       const top = intFlag(args, 'top', 50, 500);
       const componentId = await findAppInsights(client, app, stringFlag(args, 'app-insights'));
-      const query = kql ?? (preset ?? '').replaceAll('{app}', app.name);
+      const query = kql ?? (preset ?? '').replaceAll('{app}', roleName(app));
       const runQuery = (text: string): Promise<{ tables: LogTable[] }> =>
         client.request<{ tables: LogTable[] }>('POST', `${LOGS_ENDPOINT}/v1${componentId}/query`, LOGS_RESOURCE, { body: { query: text, timespan: since.iso }, idempotent: true });
       let result: { tables: LogTable[] };
@@ -262,7 +267,7 @@ export const readCommands: CommandSpec[] = [
           const roles = await tryRead(() => runQuery('union requests, traces, exceptions | summarize count() by cloud_RoleName | top 5 by count_'));
           const names = (roles?.tables[0]?.rows ?? []).map(row => String(row[0])).filter(name => name && name.toLowerCase() !== app.name.toLowerCase());
           if (names.length) {
-            findings.push({ severity: 'warning', code: 'NoRowsForRoleName', message: `Presets filter on cloud_RoleName == '${app.name}', but this Application Insights resource has telemetry for: ${names.join(', ')}.`, fix: 'If one of these is this app (for example a slot or a custom role name), rerun with --kql and that cloud_RoleName.' });
+            findings.push({ severity: 'warning', code: 'NoRowsForRoleName', message: `Presets filter on cloud_RoleName == '${roleName(app)}', but this Application Insights resource has telemetry for: ${names.join(', ')}.`, fix: 'If one of these is this app (for example a slot or a custom role name), rerun with --kql and that cloud_RoleName.' });
           }
         }
       }

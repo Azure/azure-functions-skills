@@ -1,0 +1,113 @@
+---
+name: azure-functions
+description: "Not for Azure Functions Hosted Skills or Connector work. Do every Azure Functions task from the coding agent, not the portal, with the bundled tool and Learn docs cache. Use to answer Azure Functions product questions; to find and inspect Function Apps, functions, triggers, plans, settings, keys, health, metrics, logs, deployments, and changes; to create projects, apps, and deploy code; to change settings, Key Vault references, CORS, identity, scale, slots, keys, VNet, private endpoints, and access restrictions; to diagnose errors and connectivity; to review (issues, end of support) or migrate (host, runtime, model) a project or app when asked; and to start, stop, restart, swap, sync, run functions. Do not use when the conversation is creating, running, or deploying a Hosted Skill, or the app has agents.config.yaml, depends on azurefunctions-agents-runtime, or imports create_function_app() from that runtime; use azure-functions-hosted-skills. Use azure-functions-connector-* for Connector Namespace work."
+---
+
+
+# Azure Functions (v2)
+
+> **Language**: Always respond in the same language the user is using.
+
+## Rule 1: docs before memory
+
+Azure Functions changes often. Before you write code or configuration, choose a setting, or
+state a limit, run `docs search <topic> [--lang <l>] [--plan <p>]` and `docs get <id>`, and use
+what the Learn section says. Search the web only if `docs search` returns nothing relevant.
+
+## Rule 2: pick one playbook, then follow it
+
+Open only the playbook that matches the request. Mixed requests: inspect first, then the write.
+
+| Request | Playbook |
+| --- | --- |
+| Show, list, find, health, what changed | [playbooks/inspect.md](playbooks/inspect.md) |
+| Errors, failures, missing functions, slow, connectivity | [playbooks/diagnose.md](playbooks/diagnose.md) |
+| Settings, Key Vault, CORS, identity, scale, keys, slots | [playbooks/configure.md](playbooks/configure.md) |
+| VNet, private endpoints, access restrictions | [playbooks/network.md](playbooks/network.md) |
+| New project, add a function or trigger, run locally | [playbooks/create.md](playbooks/create.md) |
+| Create an app in Azure, deploy code, delete an app | [playbooks/deploy.md](playbooks/deploy.md) |
+| Restart, start, stop, swap, sync, call or run a function | [playbooks/operate.md](playbooks/operate.md) |
+| Asked to review, check, audit, doctor; best practices; ready to deploy; EOL, deprecated | [playbooks/review.md](playbooks/review.md) |
+| Asked to migrate, upgrade, update host, runtime, model, isolated, bundles, extensions | [playbooks/migrate.md](playbooks/migrate.md) |
+
+## The tool
+
+Run with Node 18+. `<skill-dir>` is the directory that contains this file.
+`node <skill-dir>/scripts/functions.mjs <command> [flags]` (`help`, `<command> --help`).
+It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one JSON envelope:
+`ok`, `status`, `summary`, `data`, `findings`, `next` (`--lean` prints `data` only).
+`--app` takes a name or resource ID; `--slot <name>` targets a slot. Write commands without
+`--approve` print the plan (exit 5) and change nothing.
+
+| Command | Use for |
+| --- | --- |
+| `env check` | Local tools (Core Tools, language, az/azd) and sign-in; run before local work |
+| `templates list` | Official project templates and supported runtime versions |
+| `templates get` | Write a template to an empty folder, or stage it for an existing project |
+| `local verify` | Run the project locally once, call one HTTP function, stop the host |
+| `infra provision` | Preview azd Bicep provisioning (exit 5), then provision and list the new apps |
+| `deploy code` | Package with `func pack`, plan (exit 5), then upload, track, and check functions |
+| `lifecycle` | Support dates for languages, host, bundles, plans (live, then snapshot) |
+| `check project` | Rule-based scan of a local project (config, lifecycle, deprecated, secrets) |
+| `check app` | Rule-based scan of a deployed app (lifecycle, plan, settings, access, alerts) |
+| `app find` | List Function Apps |
+| `app inspect` | Plan, runtime, scale, storage, identity, network, findings |
+| `functions list` | Functions, triggers, routes, auth levels |
+| `functions invoke` | Call a function once (key never printed) |
+| `settings list` | Settings and connection strings (redacted), Key Vault reference status |
+| `settings set` | Add or change settings (merged, verified) |
+| `settings delete` | Remove settings (others kept, verified) |
+| `keys list` | Key names, never values |
+| `host status` | Host state, version, errors |
+| `health` | Resource Health state and recent events (+ host state when Unknown) |
+| `metrics` | Azure Monitor metrics (plan defaults or `--metric`; `data.unavailable`; App Insights `data.requests` when no Http5xx) |
+| `deployments list` | Deployment history |
+| `logs query` | Application Insights presets or KQL |
+| `logs tail` | Live log stream for a bounded time |
+| `changes` | Activity Log |
+| `restart` | Restart once and verify |
+| `app delete` | Delete an app (R2; plan kept unless `--delete-empty-plan`) |
+| `group delete` | Delete a resource group after listing its resources (R2) |
+| `slots list` | Slots, sticky settings, shared content share |
+| `slots swap` | Swap once and verify |
+| `vnet integrate` | Regional VNet integration |
+| `vnet remove` | Remove VNet integration |
+| `rest` | Any Azure REST call the commands do not cover |
+| `docs list` | Recipe topics and the Learn index version |
+| `docs search` | Recipes and Microsoft Learn sections |
+| `docs get` | Read one recipe or Learn section |
+| `api find` | Look up an Azure REST operation and api-version |
+
+## When the tool has no command
+
+1. `docs search` → `docs get <recipe>` → run its calls with `rest`.
+2. `api find` → `rest` with the returned path and api-version.
+3. Nothing matches: say so and stop. **Never guess a URL, api-version, or body.**
+
+Do not open `references/` files directly; read them through `docs get`. Use `az rest` or `curl`
+only if `rest` itself fails with exit 1.
+
+| Exit | Do this |
+| --- | --- |
+| 0 | Report the result. |
+| 2 | Fix the flags from `summary`; retry once. |
+| 3 | Not supported: use the fallback above. |
+| 4 | Azure error. Read: retry via its recipe. Write: re-read state first. |
+| 5 | Show the plan; rerun with `--approve` only after the user approves. |
+| 6 | Show the missing sign-in, resource, role, or plan support and how to fix it. |
+| 1 | Report `summary`, then use the fallback above. |
+
+## Guardrails
+
+| Tier | Meaning | Before the call |
+| --- | --- | --- |
+| R0 | Read only | Nothing. |
+| R1 | Reversible write (setting, CORS, scale, restart, sync, deploy to a slot) | Target ID, before/after, user approval. |
+| R2 | Destructive or outage (stop, swap to production, delete, key rotation, deploy to production, collection replace) | R1 plus impact and rollback, approval for this exact call. |
+
+- Resolve the target first; never act on a guessed app. Approval covers one target and one change.
+- Show secrets only as presence. Collection PUTs replace everything: read, merge, write all.
+- Write commands verify themselves; do not re-read unless `findings` says unverified.
+- Never resend an uncertain write; read state first.
+- One tool command per shell call; pass multi-line input with `--body-file` or `--kql-file`.
+- Report the resource touched, the result, and the verification.
