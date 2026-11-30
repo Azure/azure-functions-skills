@@ -193,6 +193,31 @@ describe('check project', () => {
     expect(find(result.output, 'model.dotnet-in-process')).toMatchObject({ status: 'eol-scheduled', deadline: '2026-11-10', evidence: [{ file: 'App.csproj', line: 7 }] });
   });
 
+  it.each([
+    ['a Go module', 'app', { 'go.mod': 'module example.com/app\n\ngo 1.22\n' }, true],
+    ['a Go source path', 'app.go', {}, true],
+    ['an unidentified executable', 'app', {}, false],
+    ['Go source without a module', 'handler', { 'main.go': 'package main\n' }, true],
+    ['an unrelated nested Go module', 'handler', { 'tools/cli/go.mod': 'module example.com/cli\n\ngo 1.22\n' }, false],
+  ] as const)('checks a custom handler with %s', async (_label, executable, files, isGo) => {
+    const dir = project({
+      'host.json': JSON.stringify({ version: '2.0', customHandler: { description: { defaultExecutablePath: executable } } }),
+      'local.settings.json': SETTINGS({ FUNCTIONS_WORKER_RUNTIME: 'custom', AzureWebJobsStorage: 'UseDevelopmentStorage=true' }),
+      ...files,
+    });
+    const result = await runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    expect(result.exitCode).toBe(0);
+    expect(codes(result.output)).toEqual(isGo ? ['go.custom-handler'] : []);
+    if (isGo) {
+      expect(find(result.output, 'go.custom-handler')).toMatchObject({
+        status: 'recommended',
+        severity: 'info',
+        evidence: [{ file: 'host.json', property: 'customHandler' }],
+        fix: 'Keep the custom-handler model when adding functions. To migrate, use the migrate playbook: docs get migrate/custom-handlers-to-go.',
+      });
+    }
+  });
+
   it('checks the Go worker version and runtime', async () => {
     const dir = project({
       'host.json': HOST,

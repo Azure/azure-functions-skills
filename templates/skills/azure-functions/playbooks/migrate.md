@@ -12,6 +12,11 @@ wait. A request for a report or plan does not authorize code changes.
    Deployed: `check app --app <app>` and `app inspect`. Use `lifecycle --lang <l>` to pick a
    supported target; do not take versions from old examples. Azure access is not needed for
    local work.
+   Distinguish the app's own source and manifest from an `extensions.csproj`, generated
+   files, and nested or unrelated apps. An extension project's TFM or
+   `Microsoft.NET.Sdk.Functions` reference does not prove that the app is .NET in-process
+   or that the extension project needs retargeting. Resolve unclear project roles before
+   selecting a migration. See `docs get migrate/extensions`.
 2. Select the scenario rows that match what you observed, not only the user's words. Read only
    those recipes and their stated dependencies:
 
@@ -21,9 +26,12 @@ wait. A request for a report or plan does not authorize code changes.
 | C# in-process (`Microsoft.NET.Sdk.Functions`, `FUNCTIONS_WORKER_RUNTIME=dotnet`) | `docs get migrate/dotnet-isolated` |
 | .NET version (TFM) update | `docs get migrate/dotnet-version` |
 | Node.js model v3 (`function.json` per function) to v4 | `docs get migrate/node-model-v4` |
+| Go custom handler (`host.json.customHandler` and Go module or executable) to Go worker | `docs get migrate/custom-handlers-to-go` |
 | Python model v1 (`function.json`) to v2 (decorators) | `docs get migrate/python-model-v2` |
-| Other language or host version | `docs get migrate/runtime-versions` |
-| Extension bundle v1, v2, or v3 | `docs get migrate/bundles-v4` |
+| Python Blob `func.InputStream` to SDK types | `docs get migrate/python-blob-sdk` |
+| Python HTTP endpoints to streaming | `docs get migrate/python-http-streaming` |
+| Other language or host version | `docs get migrate/runtime-versions`; for Python, follow the language-stage handoff below |
+| Extension bundle v1, v2, or v3 | `docs get migrate/bundles-v4`; also load `docs get migrate/extensions` and, when Durable is used, `docs get migrate/durable-v2` |
 | Binding extension packages | `docs get migrate/extensions` |
 | Durable Functions extension | `docs get migrate/durable-v2` |
 | Existing Bicep, ARM, or deploy scripts to update | `docs get migrate/infrastructure` |
@@ -35,19 +43,24 @@ wait. A request for a report or plan does not authorize code changes.
 3. Present one gap report and plan: current state, proposed target, required changes, unchanged
    behavior, checks, unknowns, and sources. Ask only for decisions that remain open. Do not ask
    again for scope already approved. For a large migration, save the plan to a file the user
-   approves and update it at each stage so the work can resume.
+   approves and update it at each stage so the work can resume. If a separate language
+   update is relevant, record whether it happens now, later, or not at all. For a planned
+   update, include the required Functions follow-up even if another tool does the update.
 4. Make only the approved changes, one stage at a time; each stage leaves a working app. Keep
    host, language, programming model, and extension versions as separate stages. Keep existing
    behavior and unrelated settings. Update build, IaC, and pipeline files only when the
-   migration requires it.
+   migration requires it. Recheck the selected app and project roles before applying or
+   resuming a saved conversion. If evidence changes, revise the plan before editing.
 5. Verify: build, existing tests, then `local verify --dir <folder>` (host starts, the expected
    functions are registered, triggers run). Run `check project` again. Report completed changes,
    failed checks, and anything not verified, with the recipe's completion IDs when it has them.
 
 ## Language-stage handoff
 
-A language or TFM update that the recipe marks as a separate stage is a handoff. For .NET, the
-dotnet-isolated recipe names the official .NET upgrade agent and the handoff packet. Do not
+A language or TFM update that the recipe marks as a separate stage is a handoff. For Python, use
+`docs get migrate/python-language` and return to the selected recipe once the version stage
+passes. For .NET, the dotnet-isolated recipe names the official .NET upgrade agent and the
+handoff packet. Do not
 install agents or tools without the user's consent. Do not simulate a delegation. If it is not
 available, record the blocked stage and its resume point. After it returns, review the diff,
 apply the recipe's Functions follow-up, and verify again.

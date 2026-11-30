@@ -1,4 +1,4 @@
-# Durable Functions Extension Migration
+# Durable Functions extension migration
 
 Use this reference for the Durable Functions extension version, not the language programming model or the isolated worker package version.
 
@@ -10,9 +10,13 @@ Check the task hub name and stored state before a deployment. The default task h
 
 ## Extension v1 to v2
 
-Sources checked on **2026-09-15**. The
+Sources checked on **2026-09-15** and rechecked on **2026-11-14**. The
 [versions guide](https://learn.microsoft.com/en-us/azure/durable-task/durable-functions/durable-functions-versions)
-was updated on 2026-08-03. Bundle 1 includes DurableTask 1.x in the
+was updated on 2026-08-03. It lists v3.x as current and recommended and v2.x
+as maintained for security and bug fixes only. v1.x reached end of support with
+Functions runtime 1.x on
+[14 September 2026](https://azure.microsoft.com/updates?id=support-for-the-1x-version-of-azure-functions-ends-14-september-2026).
+Do not present v2 as the final target for a v1.x app. Bundle 1 includes DurableTask 1.x in the
 observed releases (`docs get migrate/bundles-v4`); current bundle 4 can cross both the
 DurableTask 1-to-2 and 2-to-3 boundaries.
 
@@ -57,3 +61,21 @@ implicit bundle update. Plan separately approved state handling and
 integration tests for running instances, replay, external events and
 rollback. A host.json edit or an offline test cannot prove durable-state
 compatibility.
+
+## Definition of done
+
+Run `check project --dir <folder>` and `local verify --dir <folder>` for local
+evidence. Test persisted state and replay separately in an authorized environment.
+For each app and phase, record `pass`, `fail`, `blocked`, or `not-applicable` for
+each stable ID with the artifact, evidence, and applicability reason. A missing
+tool or permission is a blocker, not a reason to mark a check not applicable.
+
+| ID | Required condition | Evidence and applicability |
+| --- | --- | --- |
+| DF-01 | The current extension version, storage provider, and task hub name are recorded, and the target comes from the version summary | Resolved package or bundle release, `host.json`, and the dated source |
+| DF-02 | The task hub name stays, or the user approves a state migration plan | `host.json` diff and approval; N/A only when no state exists |
+| DF-03 | Host settings use the `storageProvider`, `tracing`, and `notifications` structure | `host.json` diff; N/A when the start version is v2 or later |
+| DF-04 | Client bindings use `durableClient`, and callers handle the exception for an event to a missing instance | Source diff and caller review; N/A when the start version is v2 or later |
+| DF-05 | The storage provider, hosting plan, and authentication do not change as part of this update | Settings and `host.json` diff |
+| DF-06 | A rollback target meets the documented minimum DurableTask version, or rollback is reported as unsafe | Resolved package of the rollback target and the source |
+| DF-07 | Running instances, replay, and external events are tested in an authorized environment, or reported as not verified | Test evidence or blocker |

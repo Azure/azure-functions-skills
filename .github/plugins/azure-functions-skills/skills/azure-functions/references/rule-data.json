@@ -144,6 +144,7 @@
     "kind": "official",
     "checkedOn": "2026-10-02",
     "source": "https://github.com/Azure/azure-functions-golang-worker/blob/main/go.mod",
+    "customHandlerSource": "https://learn.microsoft.com/azure/azure-functions/functions-custom-handlers",
     "workerModule": "github.com/azure/azure-functions-golang-worker",
     "minimumVersion": "1.24",
     "workerRuntime": "native"

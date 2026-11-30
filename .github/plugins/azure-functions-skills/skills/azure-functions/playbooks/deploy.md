@@ -38,6 +38,29 @@ remote-build setting. Flex Consumption, Premium, Dedicated, and Consumption depl
    in the first seconds after a deployment is usually the host still loading; retry once after
    about 10 seconds before you diagnose.
 
+## Go
+
+Confirm the programming model before changing runtime or packaging. A Go custom handler
+keeps runtime `custom`, `host.json.customHandler`, `function.json`, and its build/package
+process unless the user approves migration. If the evidence conflicts, stop before
+changing the runtime or package.
+
+- The Go worker is GA on Linux Flex Consumption. Linux Elastic Premium and Dedicated
+  support is rolling out in preview. Confirm the plan, SKU, and region, and obtain acceptance
+  before a production preview deployment. Do not move an existing app to Flex without
+  approval. Windows and Linux Consumption do not support the Go worker.
+- Run `env check --lang go --plan <p>`. Use Core Tools 4.12+ on Flex and
+  [4.16.0+](https://github.com/Azure/azure-functions-core-tools/releases/tag/4.16.0)
+  on Elastic Premium or Dedicated. Core Tools 4.12 does not establish readiness for
+  those preview plans.
+- On Flex, set the runtime via `functionAppConfig.runtime`. Never set
+  `WEBSITE_RUN_FROM_PACKAGE` on Flex. On Elastic Premium or Dedicated, use runtime `native`
+  where the plan uses `FUNCTIONS_WORKER_RUNTIME`. Set `WEBSITE_RUN_FROM_PACKAGE=1` and wait
+  for it to apply. Enable Always On for Dedicated. Do not copy local CLI settings into Azure.
+- Prefer `func pack`, which builds for Linux and packages `bin/app` as `app` at the package
+  root. For `func pack --no-build`, supply a Linux x64 binary at `bin/app` even on Windows.
+  See `docs get go-worker` for manual cross-compilation.
+
 ## Guardrails
 
 - Deploying to production is R2: show the target, package, and rollback (redeploy the previous

@@ -563,7 +563,31 @@ class ProjectScan {
 
   private go(): void {
     const { go } = this.loaded.rules;
-    for (const file of this.named('go.mod')) {
+    const modules = this.named('go.mod');
+    for (const { file, data } of this.hosts) {
+      const handler = data?.customHandler;
+      if (!handler || typeof handler !== 'object' || Array.isArray(handler)) continue;
+      const description = (handler as { description?: { defaultExecutablePath?: unknown } }).description;
+      const executable = description?.defaultExecutablePath;
+      const goExecutable = typeof executable === 'string' && /(?:\.go$|(?:^|[/\\])go(?:\.exe)?$)/i.test(executable);
+      const base = posix.dirname(file);
+      const goModule = modules.some(module => {
+        const moduleBase = posix.dirname(module);
+        return moduleBase === base || moduleBase === '.' || base.startsWith(`${moduleBase}/`);
+      });
+      const goSource = this.files.some(name => posix.dirname(name) === base && name.endsWith('.go'));
+      if (!goExecutable && !goModule && !goSource) continue;
+      this.findings.push(checkFinding({
+        code: 'go.custom-handler',
+        status: 'recommended',
+        message: 'This app is a Go custom handler and can migrate to the Go worker.',
+        fix: 'Keep the custom-handler model when adding functions. To migrate, use the migrate playbook: docs get migrate/custom-handlers-to-go.',
+        source: go.customHandlerSource ?? go.source,
+        evidence: [{ file, property: 'customHandler' }],
+      }));
+    }
+
+    for (const file of modules) {
       const text = this.read(file);
       if (!text || !text.toLowerCase().includes(go.workerModule.toLowerCase())) continue;
       this.facts.language ??= 'go';

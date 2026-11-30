@@ -1,4 +1,4 @@
-# Extension Bundles v4
+# Extension bundles v4
 
 Use this reference to update bundle v1, v2, or v3 to v4. Sources below were
 checked on **2026-09-15**. Start with the official
@@ -7,7 +7,8 @@ Compiled .NET apps use explicit extension packages, not bundles.
 
 ## Identify the actual extension changes
 
-1. Read `host.json` and identify used bindings in source registration files.
+1. Run `check project --dir <folder>` and `lifecycle`. Read `host.json` and
+   identify used bindings in source registration files.
 2. Record the actual old bundle version from existing host logs or the
    deployed bundle manifest when available. A range alone does not establish
    which release ran. Do not connect to Azure only to complete local work.
@@ -20,8 +21,9 @@ Compiled .NET apps use explicit extension packages, not bundles.
    processing settings unless their change is approved.
 5. Set the normal supported range to `[4.0.0, 5.0.0)`. Keep host schema
    `"version": "2.0"` separate from bundle and Functions runtime versions.
-   Record the resolved target after validation; the range can select a
-   newer minor release later.
+   Run `local verify --dir <folder>` in the approved test environment and rerun
+   `check project --dir <folder>`. Record the resolved target after validation.
+   The range can select a newer minor release later.
 
 Do not replace a bundle range and declare the migration complete. JSON can
 parse successfully while its binding properties are no longer supported.
@@ -66,6 +68,12 @@ including the alpha Storage version, not binary verification. The v4 rows
 use release bodies for resolved versions where manifests use major selectors.
 No binaries were executed to create this table. 4.39.1 was the latest stable
 release found at the check date, not a permanent target recommendation.
+On the **2026-11-14** recheck, releases 4.40.0, 4.41.0, and 4.41.1 were published
+with rollout still in progress. Among the table columns, 4.41.1 changes only
+DurableTask (3.15.2) relative to 4.39.1. The extension bundles page still listed
+4.x as Active and 1.x to 3.x as Deprecated, with `[4.0.0, 5.0.0)` as the
+recommended range. Consult the [latest release](https://github.com/Azure/azure-functions-extension-bundles/releases/latest),
+then confirm which release the app actually resolves.
 
 Important consequences:
 
@@ -78,3 +86,18 @@ Important consequences:
 - If the old resolved version is unknown, list the possible changes and
   the missing evidence. Do not assign one extension version to its entire
   bundle major or invent a complete compatibility range.
+
+## Definition of done
+
+For each app and phase, record `pass`, `fail`, `blocked`, or `not-applicable` for
+each stable ID with the artifact, evidence, and applicability reason. A missing
+tool or permission is a blocker, not a reason to mark a check not applicable.
+
+| ID | Required condition | Evidence and applicability |
+| --- | --- | --- |
+| EB-01 | The old resolved bundle release is recorded, or the possible changes and the missing evidence are listed | Host logs or manifest, or the list of unknowns |
+| EB-02 | `extensionBundle.version` is `[4.0.0, 5.0.0)`, and the host schema `version` stays `2.0` | `host.json` diff |
+| EB-03 | Each used binding has the changes from the extension references, and unused extensions do not change | Binding inventory and diff |
+| EB-04 | Resource names, app-setting names, lease identity, and processing settings stay unless the user approved the change | Settings and `host.json` diff |
+| EB-05 | The local host starts and registers every expected function with no binding errors | Expected versus actual function list and redacted host logs |
+| EB-06 | Service integration is checked only in an authorized environment, or reported as not verified | Evidence or blocker |

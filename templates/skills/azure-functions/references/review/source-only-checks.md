@@ -49,9 +49,9 @@ Do these checks first in every analysis. They need only the project files. `chec
 - Prefer Fail only for startup blockers, unsupported configurations, parse errors, and confirmed secrets.
 - Treat native Python dependency detection as compatibility information, not
   evidence of a vulnerable or malicious package.
-- `AS-001` valid `FUNCTIONS_WORKER_RUNTIME` values include `native`, which is what Go apps use. Do not report `native` as invalid. `go` and `golang` are misconfigurations in a Go project, and the fix is `native`.
-- `DP-003` does not apply to Go. Go deploys a compiled binary and indexes functions from code, so there is no configured entry point file to resolve and no `function.json` to read. A `function.json` in a Go project is itself the finding.
-- `DP-002` binding inventory in a Go project only ever contains triggers. The Go worker has no input or output bindings.
+- `AS-001`: `native` is valid for the Go worker, but does not identify Go by itself. Confirm with source or modules before replacing `go` or `golang` with `native`. A Go custom handler legitimately uses `custom`.
+- `DP-003` does not apply to the Go worker. It deploys a binary and indexes from code. Report `function.json` only if the app is confirmed to use the Go worker. Custom handlers need this metadata.
+- `DP-002`: the Go worker registers triggers in code and returns HTTP responses via `http.ResponseWriter`. The preview `durabletask.ClientInput()` registers a supported `durableClient` input. Check its compatibility and preview requirements. For other unsupported inputs and non-HTTP outputs, use the Azure SDK for Go. Do not apply these limits to unmigrated custom handlers.
 - The extension bundle range is commonly written with a wildcard, `[4.*, 5.0.0)`. That is the documented form and must not be reported as outdated.
 - For `RT-004`, recommend the bundle `Microsoft.Azure.Functions.ExtensionBundle` with the range `[4.*, 5.0.0)`. A range that starts at major version 4 or higher is current.
 
@@ -69,7 +69,7 @@ Use this table only when `lifecycle` fails. In the finding, tell the user that t
 | Node.js | 22, 24 |
 | Python | 3.10, 3.11, 3.12, 3.13 |
 | .NET | 8.0, 9.0, 10.0 |
-| Go | 1.24 or later (preview) |
+| Go | Core worker: Go 1.24+. Selected extensions can require 1.25+. Linux Flex is GA. Confirm preview availability for Elastic Premium or Dedicated. |
 
 ### Deprecated settings for `AS-003`
 

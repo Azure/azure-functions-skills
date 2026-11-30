@@ -1,4 +1,4 @@
-# Binding Extensions
+# Binding extensions
 
 Use this reference when a used binding changes version or execution model. Read only the rows for bindings used by the app.
 
@@ -17,16 +17,34 @@ Use this reference when a used binding changes version or execution model. Read 
 
 Select the language, model, and extension version on the page. For another binding, use [supported bindings](https://learn.microsoft.com/en-us/azure/azure-functions/functions-triggers-bindings#supported-bindings). For host compatibility, use [minimum extension versions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-versions#minimum-extension-versions).
 
+## Explicit extension projects
+
+An `extensions.csproj` can be a host-side project that builds explicitly registered
+binding extensions, not the function app. See [explicit installation of extensions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-register#explicitly-install-extensions)
+and [Core Tools extension installation](https://learn.microsoft.com/en-us/azure/azure-functions/functions-core-tools-reference#func-extensions-install).
+Run `check project --dir <folder>` and identify the project's role from the selected
+app's source, manifest, and available worker setting. The extension project's TFM
+and SDK reference do not prove the app's TFM, programming model, or an independent
+end-of-support date for the extension project.
+
+Keep the project and its registration unchanged unless a separately approved change
+is supported by evidence for the actual host, packages, and app. Do not assume that
+changing its TFM to `net10.0` is compatible. If its role or compatibility is unknown,
+record the gap and require manual review. Do not infer that the app needs an isolated
+worker migration or that the extension project needs an update.
+
 ## Bundle migration checks
 
-Sources checked on **2026-09-15**. First use the
+Sources checked on **2026-09-15** and rechecked on **2026-11-14**. First use the
 tagged bundle comparison (`docs get migrate/bundles-v4`) to identify the actual extension
 transition. Read only the following sections for bindings used by the app.
 
 ### Cosmos DB extension 3 to 4
 
 Use the [migration guide](https://learn.microsoft.com/en-us/azure/azure-functions/migrate-cosmos-db-version-3-version-4)
-(updated 2026-09-02). For `function.json` metadata:
+(updated 2026-09-02). Cosmos DB extension 3.x was retired on 31 August 2024 and no
+longer receives maintenance or support. Treat this transition as required, not
+optional. For `function.json` metadata:
 
 | Old property | New property |
 | --- | --- |

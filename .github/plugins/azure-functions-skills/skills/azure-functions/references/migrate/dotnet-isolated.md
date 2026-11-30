@@ -4,6 +4,18 @@ Use with the steps in the migrate playbook. This scenario owns Functions
 model/configuration work. It does not own the separate C#/.NET language or TFM update.
 Do not copy a guide's new TFM into the model-only phase.
 
+## Confirm applicability
+
+Apply this scenario only to an identified C# in-process Functions app. Run
+`check project --dir <folder>` and confirm the function source, app project,
+and available worker setting. Do not classify the app as in-process from
+`extensions.csproj` or its `Microsoft.NET.Sdk.Functions` reference alone. The
+extension project can support a non-.NET app or C# script. Its TFM is not evidence
+of the app's TFM. Use `docs get migrate/extensions` to review the project's role
+and compatibility. Do not replace its packages or worker settings as part of an
+app conversion. If evidence is missing or conflicts, block the affected
+conversion and record what must be confirmed. Recheck before resuming the plan.
+
 ## Official sources and applicability
 
 Research reviewed on 2026-09-18. Record current source dates and actual target applicability
@@ -39,6 +51,7 @@ next target, and rollback point; it is not final completion of a requested later
 
 ## Additional prerequisites and baseline
 
+Run `env check --dir <folder> --lang dotnet` and `lifecycle --lang dotnet`.
 Record the effective .NET SDK, executing runtimes/shared frameworks, `global.json`,
 targeting packs, current TFM, test framework, and relevant build/CI settings.
 A newer SDK building an old TFM is not a language/runtime migration.
@@ -57,13 +70,13 @@ dotnet --info
 dotnet restore <Functions-project.csproj>
 dotnet build <Functions-project.csproj> --no-restore
 dotnet test <existing-test-project.csproj>
-func start
+local verify --dir <folder>
 ```
 
 These are templates, not approval to run. Identify the actual projects and test commands;
-tests can invoke restore, scripts, or services. Start `func` from the approved project/output
-directory with the correct SDK/Core Tools integration. Do not launch a second host
-implicitly through another build command.
+tests can invoke restore, scripts, or services. Verify from the approved project or
+output directory with the correct SDK and Core Tools integration. Do not launch a
+second host implicitly through another build command.
 Record baseline outputs and business fixtures before changing expected behavior.
 If no existing tests exist, record that fact; it does not remove trigger E2E requirements.
 

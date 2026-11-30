@@ -44,7 +44,7 @@ export interface RuleData {
   applicationInsights: { source: string; connectionString: string; instrumentationKey: string };
   python: { source: string; functionsPackage: string; functionsPackageProviders?: string[]; deployExclusions: string[] };
   pythonWorkerPackage: { source: string; package: string; runtimePackage: string };
-  go: { source: string; workerModule: string; minimumVersion: string; workerRuntime: string };
+  go: { source: string; customHandlerSource?: string; workerModule: string; minimumVersion: string; workerRuntime: string };
   secretFiles: { source: string; files: string[] };
   deploymentMethod: { source: string; recommended: Record<string, string> };
 }
