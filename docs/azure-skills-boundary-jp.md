@@ -59,7 +59,7 @@ Azure Functions Skills は **Azure Functions domain layer** です。各 skill �
 1. Workspace が Azure Functions project であることを確認する。
 2. Runtime、hosting plan preference、trigger shape、endpoint verification guidance、Application Insights expectations、Flex Consumption guidance など、Functions 固有の deployment context を集める。
 3. Azure Skills を deployment engine として使う。
-   - Plan がない場合: documented shortcut が適用される場合を除き、`azure-prepare` を invoke する
+   - Plan がない場合: `azure-prepare` を invoke する
    - Plan が未検証の場合: `azure-validate` を invoke する
    - Plan が検証済みの場合: `azure-deploy` を invoke する
 4. Azure Skills が対応できず、かつユーザーが明示的に fallback を承認した場合を除き、`azd up`、`azd deploy`、Terraform apply、`az deployment`、`func azure functionapp publish` などの deployment command を直接実行しない。
@@ -89,7 +89,7 @@ azure-functions-help -> azure-functions-deploy -> azure-prepare -> azure-validat
 | --- | --- |
 | Local tools の setup または prerequisites verification | `azure-functions-setup` |
 | 新しい Functions project の作成、または既存 project への function 追加 | `azure-functions-create` |
-| `azure-functions-update` を名前で指定して使用・再開を依頼 | `azure-functions-update`（draft: model/config 移行のアンブレラ。現在のシナリオは C# in-process から isolated。ほかのシナリオも追加予定） |
+| `azure-functions-update` を名前で指定して使用・再開を依頼 | `azure-functions-update`（draft: model/config 移行のアンブレラ。現在のシナリオは C# in-process から isolated、Python model v1 から v2、Python Blob SDK 型、Python HTTP ストリーミング、extension bundle v4、Durable Functions 拡張。ほかのシナリオも追加予定） |
 | 名前の指定なしで Functions のコード移行を依頼 | `azure-functions-update` を案内する。自動では開始しない |
 | Consumption から Flex など、hosting plan・SKU の変更 | Azure Skills。コード移行の開始依頼とはみなさない |
 | Markdown、Functions triggers、code、tools、HTTP、MCP を使う cloud-hosted な intelligent capability、Azure Functions Hosted Skills の build または変更 | `azure-functions-hosted-skills` |

@@ -20,17 +20,20 @@ Event Hubs and Service Bus batch handlers use `app.EventHubBatch`,
 `app.ServiceBusQueueBatch`, or `app.ServiceBusTopicBatch` with slices of the
 corresponding message type. Match handler shape and cardinality.
 
-Register extension triggers in code and add the extension's blank import.
+Register triggers in code. Add a blank import for SDK-type factories that require it,
+such as Go Blob. Generic host triggers need a compatible host extension.
 Return HTTP responses with `http.ResponseWriter`. For unsupported additional input
-bindings or non-HTTP output bindings, use the Azure SDK for Go. The preview
+bindings or non-HTTP output bindings, use the Azure SDK for Go. The
 [`middleware/durabletask`](https://github.com/Azure/azure-functions-golang-worker/tree/main/middleware/durabletask)
 module supports orchestration, activity, and the `durabletask.ClientInput()` input
-binding. Verify the selected module, provider, and extension before use. The module
-requires Go 1.25+ and Durable Task extension 3.15.0+. Entities are unsupported.
+binding. Verify the selected module, provider, extension, and release stage for the target.
+The module requires Go 1.25+ and Durable Task extension 3.15.0+. Entities and
+Flex worker-only container deployments do not support this integration.
 
 ## Build a Linux package
 
-Prefer `func pack`. It targets Linux without changing the shell environment.
+On Flex, use Core Tools v4.12 or later in the v4 series. Prefer `func pack`.
+It targets Linux without changing the shell environment.
 `func start` instead builds for the local OS: `bin\app.exe` on Windows and `bin/app`
 on Linux or macOS. Do not package the local Windows executable for Azure.
 
@@ -55,6 +58,7 @@ try {
     $env:GOOS = 'linux'
     $env:GOARCH = 'amd64'
     go build -o bin\app .
+    if ($LASTEXITCODE -ne 0) { throw "Go build failed; do not package bin/app." }
 } finally {
     $env:CGO_ENABLED = $previousCgo
     $env:GOOS = $previousGoos

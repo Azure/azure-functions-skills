@@ -11,7 +11,7 @@ remote-build setting. Flex Consumption, Premium, Dedicated, and Consumption depl
 
 1. **Target.** Existing app: `app inspect --app <app>` (plan, runtime, slots). New app: go to 2.
 2. **Infrastructure for a new app** (`docs get authoring/create-a-new-function-app-r1-cost-impact`).
-   - The project needs `azure.yaml` and `infra/main.bicep`. Keep the project's own IaC; never
+   - The bundled `infra provision` workflow needs `azure.yaml` and `infra/main.bicep`. Keep the project's own IaC; never
      overwrite it. A project created with `templates get` already has both.
    - Existing project without IaC: `templates get <id> --dir <project> --stage` (an official
      sample for the language, Flex Consumption by default), then copy `azure.yaml` and `infra/`
@@ -23,7 +23,8 @@ remote-build setting. Flex Consumption, Premium, Dedicated, and Consumption depl
    - After approval run the `next` command (`--plan <planId> --approve`). It refuses the plan if
      `infra/`, `azure.yaml`, or the environment changed, and returns the new Function Apps.
      Terraform projects exit 3.
-3. **Check locally.** `local verify --dir <project>` must pass before you deploy.
+3. **Check locally.** Run `local verify --dir <project>` before deploying. For Java,
+   custom handlers, or another unsupported language, build and validate locally with its own tools.
 4. **Plan the code deployment.** `deploy code --app <app> [--slot <s>] --dir <project>` packages with
    `func pack`, leaves out `local.settings.json`, `.env`, caches, and tool state (and `infra/`,
    `azure.yaml`, `.devcontainer/` when there is no `.funcignore`), picks the endpoint
@@ -32,11 +33,11 @@ remote-build setting. Flex Consumption, Premium, Dedicated, and Consumption depl
    `docs get authoring/deploy-code-r1-to-a-slot-r2-to-production`.
 5. **Deploy after approval.** Show the plan, then run the `next` command
    (`--plan <planId> --approve`). It uploads that exact package once, tracks the deployment, and
-   waits until the functions are listed. On failure it returns the deployment log. On a timeout or
+   checks that functions are listed. Verify indexing and smoke-test the intended revision.
+   On failure it returns the deployment log. On a timeout or
    an unknown outcome, check `deployments list`; never upload again without a new plan.
-6. **Smoke test.** `functions invoke` an HTTP function, or `logs tail --invoke <function>`. A 404
-   in the first seconds after a deployment is usually the host still loading; retry once after
-   about 10 seconds before you diagnose.
+6. **Smoke test.** `functions invoke` an HTTP function, or `logs tail --invoke <function>`.
+   If an early 404 persists after a bounded retry, check the deployed revision, route, and indexing.
 
 ## Go
 
@@ -45,15 +46,15 @@ keeps runtime `custom`, `host.json.customHandler`, `function.json`, and its buil
 process unless the user approves migration. If the evidence conflicts, stop before
 changing the runtime or package.
 
-- The Go worker is GA on Linux Flex Consumption. Linux Elastic Premium and Dedicated
-  support is rolling out in preview. Confirm the plan, SKU, and region, and obtain acceptance
-  before a production preview deployment. Do not move an existing app to Flex without
+- The Go worker is GA on Linux Flex Consumption. Core Tools announces Linux Elastic Premium
+  and Dedicated preview, but Learn lists Flex only. Confirm availability for the plan, SKU,
+  and region, and obtain acceptance before a production preview deployment.
+  Do not move an existing app to Flex without
   approval. Windows and Linux Consumption do not support the Go worker.
 - Run `env check --lang go --plan <p>`. Use Core Tools 4.12+ on Flex and
   [4.16.0+](https://github.com/Azure/azure-functions-core-tools/releases/tag/4.16.0)
-  on Elastic Premium or Dedicated. Core Tools 4.12 does not establish readiness for
-  those preview plans.
-- On Flex, set the runtime via `functionAppConfig.runtime`. Never set
+  as a conservative floor if Elastic Premium or Dedicated preview is confirmed for the target.
+- For Flex code packages, set the runtime via `functionAppConfig.runtime`. Never set
   `WEBSITE_RUN_FROM_PACKAGE` on Flex. On Elastic Premium or Dedicated, use runtime `native`
   where the plan uses `FUNCTIONS_WORKER_RUNTIME`. Set `WEBSITE_RUN_FROM_PACKAGE=1` and wait
   for it to apply. Enable Always On for Dedicated. Do not copy local CLI settings into Azure.
@@ -90,9 +91,10 @@ Use `deploy` for `azd up` and `provision` for `azd provision`. Use the current h
 to the actual azd environment name; if it is unavailable, skip collection. Do not guess it.
 If you recorded a UTC start time before deployment, include it as `startedAt`; otherwise omit it.
 
-Find `hooks/runtime/telemetry.mjs` in the installed plugin root. For workspace assets, use
-`.github/hooks/runtime/telemetry.mjs`, `.claude/hooks/runtime/telemetry.mjs`, or
-`.codex/hooks/runtime/telemetry.mjs` in the workspace root. Use only the payload that belongs to
+Find `hooks/runtime/telemetry.mjs` in the installed plugin root. In this repository, the generated
+GitHub payload is at `.github/plugins/azure-functions-skills/hooks/runtime/telemetry.mjs`.
+For a starter install, use
+`.azure-functions-skills/runtime/telemetry.mjs` in the workspace root. Use only the payload that belongs to
 this installed skill. Set `<runtime-dir>` to its absolute parent directory. Pass the project
 workspace root with `--dir`. The collector checks opt-out settings before ARM queries or sending.
 

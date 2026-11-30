@@ -25,13 +25,18 @@ All paths below are relative to `https://management.azure.com` unless they start
 
 ## 2. App settings and connection strings (redacted)
 
+Prefer `settings list`. It shows names, sticky flags, connection string types, and Key Vault
+reference status. It omits all values. The raw REST responses below contain values.
+
 - `POST {site}/config/appsettings/list?{av}` → `properties` (name → value).
 - `POST {site}/config/connectionstrings/list?{av}` → `properties` (name → `{value, type}`).
-- `GET {site}/config/slotConfigNames?{av}` → which names are slot-sticky.
+- `GET {site}/config/slotConfigNames?{av}` → which names are slot-sticky. Use the parent app, not `{slotSite}`.
 
-Always redact with the COMMON-CLI helpers. Show names, presence, and non-secret values only.
-Point out notable settings: `FUNCTIONS_EXTENSION_VERSION`, `FUNCTIONS_WORKER_RUNTIME`,
-`AzureWebJobsStorage` vs `AzureWebJobsStorage__accountName` (identity-based),
+For raw REST reads, report names and presence, not setting values.
+For Flex code packages, read `functionAppConfig.runtime`, not legacy runtime settings.
+Identify host storage via `AzureWebJobsStorage`, `AzureWebJobsStorage__accountName`, or
+`AzureWebJobsStorage__blobServiceUri`, `__queueServiceUri`, and `__tableServiceUri`.
+Flex deployment storage is separate and can use a different account. Other notable settings:
 `APPLICATIONINSIGHTS_CONNECTION_STRING`, `WEBSITE_RUN_FROM_PACKAGE`, `AzureWebJobs.<fn>.Disabled`.
 
 ## 3. Functions, triggers, and keys
@@ -68,8 +73,9 @@ The tool's `health --app <app>` covers app state and Resource Health (current pl
 | Diagnose and solve | `GET {site}/detectors?{av}` lists detectors; `GET {site}/detectors/{detectorName}?{av}&startTime=<ISO>&endTime=<ISO>` runs one |
 | Host status | `GET https://<defaultHostName>/admin/host/status` with the master key (HOST-CORE) |
 
-Pick detectors by `properties.metadata.name` / `description` matching the symptom. Summarize
-`properties.dataset` insights with status `Critical` or `Warning` first. Do not dump raw tables.
+Pick detectors whose metadata matches the symptom, using response `name` as the identifier.
+`properties.dataset` contains tables and rendering properties. Summarize insights and severity
+when the detector supplies them. Do not dump raw tables.
 
 ## 6. Metrics
 
@@ -81,7 +87,9 @@ definitions, and summarizes each series. The raw request is:
 | Plan | Useful metric names |
 | --- | --- |
 | Flex Consumption | `OnDemandFunctionExecutionCount`, `OnDemandFunctionExecutionUnits`, `AlwaysReadyFunctionExecutionCount`, `Http5xx`; instance count per §6a |
-| Consumption / Premium / Dedicated | `FunctionExecutionCount`, `FunctionExecutionUnits`, `Http5xx`, `Requests`, `AverageResponseTime`, `MemoryWorkingSet` |
+| Windows Consumption / Premium / Dedicated | `FunctionExecutionCount`, `FunctionExecutionUnits`, `Http5xx`, `Requests`, `HttpResponseTime` (seconds, Average), `MemoryWorkingSet` |
+| Linux Premium / Dedicated | Check metric definitions. `FunctionExecutionCount` and `FunctionExecutionUnits` are not supported. |
+| Linux Consumption | Standard `Microsoft.Web/sites` metrics are unavailable. Use application telemetry where configured. |
 
 If the service returns `BadRequest` for a metric name, drop that name and retry once with the rest.
 List valid names with `GET {site}/providers/Microsoft.Insights/metricDefinitions?api-version=2023-10-01`.
@@ -89,7 +97,7 @@ List valid names with `GET {site}/providers/Microsoft.Insights/metricDefinitions
 When a default is not defined for the app (for example `Http5xx` on Flex Consumption), the tool lists it
 in `data.unavailable` and, if Application Insights is connected, adds `data.requests`
 (`requests`, `failed`, `http5xx`) from the `requests` table for the same window. Application Insights
-ingestion lags 1-5 minutes, so query again after a short wait instead of trusting an empty count
+ingestion latency varies. Query again after a short wait instead of trusting an empty count
 right after a test call.
 
 ## 6a. Observed scale (how many instances actually ran)
@@ -99,15 +107,16 @@ comes from. Pick a window that covers the load in question.
 
 | Source | Plans | Request and reading |
 | --- | --- | --- |
-| Instance count metric | Flex Consumption | In `metricDefinitions` find the metric whose `name.localizedValue` is `Automatic Scaling Instance Count`; use its `name.value`. Query it per §6 with `interval=PT1M` and `aggregation=Count`. It aggregates every instance seen in each 30-second emission, so treat it as instances used, not a point-in-time count. |
-| Per-instance metric split | Premium, Dedicated, Flex Consumption | Query `MemoryWorkingSet` per §6 with `interval=PT1M`, `aggregation=Average`, and `$filter=Instance eq '*'`. The number of distinct `timeseries[].metadatavalues` with name `Instance` per interval is the instance count. |
-| Current instances | Premium, Dedicated | `GET {site}/instances?{av}` → `value[].name` (instance IDs now). Empty or `404` on other plans: use the metrics. |
-| Instances that executed | All plans with Application Insights | KQL below. Counts only instances that ran or logged; idle always-ready or pre-warmed instances do not appear. |
+| Instance count metric | Flex Consumption | Look up `InstanceCount` in `metricDefinitions`. The REST catalog lists `Average` and `PT1M`. REST `Count` counts measurements. Do not assume it matches the portal's Count chart. Neither is an instantaneous census. |
+| Per-instance metric split | Where metric and dimension are defined | Query `MemoryWorkingSet` with `interval=PT1M`, `aggregation=Average`, and `$filter=Instance eq '*'`. Each series has a fixed `Instance` label. For each interval, count distinct labels with a non-null data point. Report instances that sent the metric, not all running instances. |
+| Current instances | Where the ARM read returns instance IDs | `GET {site}/instances?{av}` → `value[].name`. Failed or empty reads leave the count unknown. |
+| Instances reporting telemetry | All plans with Application Insights | KQL below. Idle or unsampled instances are not represented. |
 
 ```kusto
 union AppRequests, AppTraces
-| where _ResourceId =~ "<app-insights-id>"
-| summarize Instances=dcount(AppRoleInstance), Executions=countif(Type == "AppRequests") by bin(TimeGenerated, 1m)
+| where _ResourceId =~ "<app-insights-id>" and AppRoleName =~ "<actual-app-role>"
+| where isnotempty(AppRoleInstance)
+| summarize Instances=dcount(AppRoleInstance) by bin(TimeGenerated, 1m)
 | order by TimeGenerated asc
 ```
 
@@ -117,10 +126,9 @@ Report the peak and the time it was reached, the configured maximum (Flex
 flat at the limit, say that scale is capped; if instances stay at one with no limit, look at the
 trigger's scale signal (for example queue length) instead of guessing.
 
-Scale controller decisions (why it scaled) need app setting `SCALE_CONTROLLER_LOGGING_ENABLED=AppInsights:Verbose`,
-supported on Consumption and Premium. Enabling it is an Authoring app-settings change (R1, restarts
-the app, adds log volume); remove it after the investigation. Then query
-`AppTraces | where _ResourceId =~ "<app-insights-id>" and tostring(Properties.Category) == "ScaleControllerLogs"`.
+Scale controller logging uses the preview setting `SCALE_CONTROLLER_LOGGING_ENABLED=AppInsights:Verbose`.
+Verify support for the target before proposing the setting change. It adds log volume.
+Then query `AppTraces | where _ResourceId =~ "<app-insights-id>" and AppRoleName =~ "<actual-app-role>" and tostring(Properties.Category) == "ScaleControllerLogs"`.
 
 ## 7. Logs (Application Insights)
 
@@ -128,28 +136,31 @@ Prefer the tool: `logs query --app <name> [--preset errors|exceptions|failures|r
 or `--kql "<query>"`. It resolves the component and filters by app. Use the steps below only when
 the tool returns exit 3 or 4.
 
-1. Find the Application Insights component: read `APPLICATIONINSIGHTS_CONNECTION_STRING`, take its
-   `InstrumentationKey`, and query Resource Graph for
+1. Use the Application Insights component ID if supplied. Otherwise find the key in
+   `APPLICATIONINSIGHTS_CONNECTION_STRING` (preferred for new apps) or legacy
+   `APPINSIGHTS_INSTRUMENTATIONKEY`, and query Resource Graph for
    `resources | where type =~ 'microsoft.insights/components' and properties.InstrumentationKey =~ '<key>' | project id`.
-   Never print the key.
+   Never print the key. If you cannot resolve the reference, ask for the component ID.
 2. Query the component directly (no workspace lookup needed):
-   `POST https://api.loganalytics.io/v1<app-insights-id>/query` with a token for resource
-   `https://api.loganalytics.io` and body `{"query":"<KQL>","timespan":"P1D"}`.
+   `POST https://api.loganalytics.azure.com/v1<app-insights-id>/query` with a token for resource
+   `https://api.loganalytics.azure.com` and body `{"query":"<KQL>","timespan":"P1D"}`.
    Use the classic table names (`requests`, `exceptions`, `traces`, `dependencies`).
 
-A component can be shared by several apps, so filter by `cloud_RoleName =~ '<app-name>'`.
+A component can be shared by several apps. Filter by the actual `cloud_RoleName`
+(`AppRoleName` in workspace tables). Use `itemCount` (`ItemCount` in workspace tables)
+for sampled request totals. Filter to function-invocation telemetry before calling a total executions.
 
 ```kusto
 requests
-| where cloud_RoleName =~ '<app-name>'
-| summarize count=count(), failures=countif(success == false), p95ms=percentile(duration, 95) by operation_Name
+| where cloud_RoleName =~ '<actual-app-role>'
+| summarize count=sum(itemCount), failures=sumif(itemCount, success == false), p95ms=percentilew(duration, itemCount, 95) by operation_Name
 | order by failures desc, count desc
 | take 30
 ```
 
 ```kusto
 exceptions
-| where cloud_RoleName =~ '<app-name>'
+| where cloud_RoleName =~ '<actual-app-role>'
 | summarize count=count(), latest=max(timestamp) by operation_Name, problemId, outerMessage
 | order by count desc
 | take 20
@@ -157,14 +168,14 @@ exceptions
 
 ```kusto
 traces
-| where cloud_RoleName =~ '<app-name>' and severityLevel >= 2
+| where cloud_RoleName =~ '<actual-app-role>' and severityLevel >= 2
 | summarize count=count(), latest=max(timestamp) by severityLevel, message
 | order by count desc
 | take 20
 ```
 
 Traces may contain secrets or personal data. Summarize; do not paste full messages unless asked.
-For what is happening right now, use `logs tail` (§7b) instead of polling queries.
+For near-real-time monitoring, use Application Insights Live Metrics when configured.
 
 If a preset returns no rows but the app ran, read finding `NoRowsForRoleName`: it lists the
 `cloud_RoleName` values that do have telemetry (slots and custom role names differ from the app
@@ -179,25 +190,26 @@ Answer "can I see X?" questions with this table before running anything.
 | --- | --- | --- |
 | Is the host up, which version, which errors | `host status` (`--full` for every field) | Per-instance host state |
 | Which functions exist, triggers, disabled | `functions list` | Function code (use the workspace) |
-| Executions, failures, durations | `logs query --preset requests\|failures` (Application Insights) | Anything when Application Insights is not connected |
+| Executions, failures, durations | `logs query --preset requests\|failures` requires Application Insights. Exported `FunctionAppLogs` can include invocation IDs, timestamps, failures, and host logs. | Complete duration coverage is not guaranteed by resource logs. |
 | How many instances ran | §6a (`--preset instances` and metrics) | Instance count without telemetry or metrics |
-| How many instances run now | `logs tail` (`data.instances`, from ARM `/instances`) | Per-instance load |
+| How many instances run now | ARM `/instances`, if it returns IDs | Failed or absent reads mean unknown, not zero. |
 | Who changed what | `changes` (Activity Log, control plane only) | App setting values before the change; data-plane calls |
-| Live log stream | `logs tail [--seconds 30] [--invoke <fn>]` (§7b) | Flex Consumption and Container Apps (use `logs query`) |
+| Live output | Kudu stream on eligible plans, Application Insights Live Metrics when configured, or native system and console streams for direct Container Apps | Live Metrics and Container Apps streams are not Kudu streams. |
 | Key values | Names via `keys list` | Values (the tool never prints them) |
 
 ## 7b. Live log stream
 
 `logs tail --app <name> [--slot <s>] [--seconds 30] [--invoke <function>]` watches the Kudu log
 stream for a bounded time and returns the new lines plus the current instance list. To show that a
-call reaches the logs, pass `--invoke <function>`: the tool calls it about 2 seconds after the
-stream opens (HTTP GET runs directly; other triggers need `--approve`). Do not start a separate
+call reaches the logs, pass `--invoke <function>` only after approving reproduction. It runs real
+code, including for HTTP GET. The tool calls it after the stream opens. Do not start a separate
 background stream or shell job.
 
-- Windows: the tool first writes the Functions debug marker (as the portal log stream does), so
-  function logs go to files for 15 minutes; `data.debugMode` says so. Mention it to the user.
+- Windows: without `--invoke`, the tool reads existing file logs without changing the app.
+  With `--invoke`, it attempts to enable file logging. Explain that change before seeking approval.
 - Linux Premium/Dedicated: the container log is streamed; no marker is written.
-- Flex Consumption and Container Apps: exit 3; use `logs query --preset traces --since 15m`.
+- Flex Consumption and Container Apps: bundled Kudu streaming exits 3. Use Application Insights
+  Live Metrics or queries when configured. Direct Container Apps also has native streams.
 - `NoLogLines`: nothing new happened in the window; trigger the function or widen `--seconds`.
 - The stream carries what the Functions host writes (Executing/Executed, host errors, and worker
   logs the host receives). .NET isolated apps that export with OpenTelemetry or the Application

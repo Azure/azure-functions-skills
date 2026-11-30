@@ -18,13 +18,14 @@ approval. Add `--slot <name>` to target a slot.
 
 ## Guardrails
 
-- **Stop** makes every trigger and endpoint unavailable. State the outage before approval.
+- **Stop** takes the Functions host offline, not ARM management. SCM state is separate.
+  State the outage before approval.
 - **Swap into production**: run `slots list` first and show the source slot's last deployment,
   sticky settings, and the rollback (the same swap again).
-- Slots created with a configuration source share `WEBSITE_CONTENTSHARE`; give each slot its
-  own sticky share before deploying to it.
-- `KeyRejected` after a swap or deployment: sync that slot's triggers once, wait 20 seconds,
-  and call again. Restarting does not fix it.
+- If slots use Azure Files for content, check for duplicate shares and use unique names where
+  required. Do not make `WEBSITE_CONTENTSHARE` sticky.
+- On `KeyRejected`, verify the target host, slot key, and auth path. Trigger sync and the tool's
+  one retry do not guarantee recovery.
 - Running a function processes real data. Ask for the input and confirm side effects. `202`
   means queued, not succeeded; check logs.
 - Restart at most once to fix a failing app, then switch to the diagnose playbook.

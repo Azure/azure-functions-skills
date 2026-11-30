@@ -42,10 +42,10 @@ Do not silently add host, language, or platform changes to this scenario.
 Record unmet prerequisites and obtain a separate plan decision.
 C# scripts need an explicitly scoped conversion to a project before this scenario.
 
-At the research date, in-process host 4.x supports .NET 8 and reaches end of support
-on 2026-11-10. Isolated supports .NET 8, 9, 10 and a .NET Framework path.
+In-process, .NET 8, and .NET 9 support ended on 2026-11-10.
+Supported isolated targets are .NET 10, .NET 11, and .NET Framework 4.8.1.
 Confirm Framework TFM, executing runtime, Windows, and dependency support separately.
-Linux Consumption cannot run .NET 10. Do not change it to Flex without a separate
+Linux Consumption does not support .NET 10 or later. Do not change it to Flex without a separate
 approved hosting-plan decision. A near-EOS intermediate needs an owner, expiry, support window,
 next target, and rollback point; it is not final completion of a requested later update.
 
@@ -89,7 +89,7 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
    for an approved prerequisite. Record the model work the follow-up must finish afterward.
 2. Change the project SDK to `Azure.Functions.Sdk` with an effective version, either inline
    or through `global.json` `msbuild-sdks`. The current guide requires this SDK for
-   supported .NET 8/9/10 and Framework targets, not only after a TFM update.
+   supported isolated targets, not only after a TFM update.
    Keep `Microsoft.Azure.Functions.Worker` explicit. Remove `Microsoft.NET.Sdk.Functions`,
    `Microsoft.Azure.Functions.Worker.Sdk`, and `FunctionsEnableWorkerIndexing`.
    Remove redundant `OutputType` and `AzureFunctionsVersion` properties when following
@@ -132,16 +132,17 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
    ASP.NET HTTP serialization and general worker serialization are distinct pipelines.
    Compare original fixtures; never rewrite expectations to match the migration.
 10. Set the worker runtime setting and keep the binding settings.
-    - Set `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` in `local.settings.json` and in the Azure app settings.
     - Put `"FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated"` in the `Values` section of `local.settings.json`.
     - Do this when the file exists. Also create the file when the local host needs it to start.
     - Keep `local.settings.json` git-ignored and out of publish output. Put no secrets in it for this change.
     - A temporary shell environment variable alone is not evidence for DI-13.
     - Write `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` as the exact setting in the plan and in the final report.
-    - Propose `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` for the Azure app settings and for the IaC or deployment configuration.
+    - For Azure and IaC, propose `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` on plans that use it.
+      For Flex code packages, set `properties.functionAppConfig.runtime.name` to `dotnet-isolated`
+      and set `runtime.version` to the target version. Do not add the legacy Azure app setting on Flex.
     - Do not deploy. A proposal is not proof of the deployed state.
     - In the plan and the report, write the setting as one positive sentence on its own line.
-      Example: "Set FUNCTIONS_WORKER_RUNTIME=dotnet-isolated in local.settings.json and in the Azure app settings."
+      Example: "Set FUNCTIONS_WORKER_RUNTIME=dotnet-isolated in local.settings.json."
     - Write the old in-process value `dotnet` only in a separate sentence.
     - Preserve connection setting names and effective `host.json` values.
       Translate version-specific extension settings if their schema changed.
@@ -153,6 +154,8 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
 Use the latest stable versions that are compatible with the approved tuple, and record
 the resolved versions. As dated evidence, the guide lists Worker minima of 2.50.0 for
 .NET 10, 2.0.0 for .NET 9, and 1.16.0 for .NET 8/Framework, with Functions SDK 1.0.0+.
+For .NET 11, use `Azure.Functions.Sdk` 1.0.1 or later and reference Worker explicitly.
+Learn recommends Worker 2.50.0 or later.
 The migration example uses Worker 2.52.0 and HTTP AspNetCore 2.1.0 for .NET 10.
 Minima and examples are not permanent pins or permission to update the TFM.
 
@@ -231,7 +234,8 @@ model/config conversion now in a distinct phase, including project SDK, Worker, 
 bindings, serialization, and settings. Evaluate DI-01 through DI-16 on this artifact;
 do not report the blocked earlier phase as passed.
 
-For the approved modern .NET update, ensure the effective project includes:
+Keep or add the threading alias when source name resolution needs it, as in the
+.NET 10 in-process migration example:
 
 ```xml
 <Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />
@@ -269,12 +273,12 @@ Optional improvements do not change this required checklist.
 | DI-10 | Isolated logging and telemetry preserve required behavior | Supported logger acquisition, separate host/worker filters, selected telemetry path, expected logs and correlation; no blanket new telemetry requirement |
 | DI-11 | HTTP integration, startup, types, async I/O, and HTTP serialization agree | Applicable official HTTP mode and runtime requests; N/A for no HTTP triggers, not an obligation to add HTTP dependencies |
 | DI-12 | JSON and output contracts remain unchanged | Original fixtures for names/nulls/enums/dates/encoding and current outputs; account for Newtonsoft attributes and separate serializer pipelines |
-| DI-13 | Worker/runtime configuration and binding settings are correct | `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` in `local.settings.json`, in the plan, and in the final report; proposed Azure app settings and IaC config with the same value; retained connection names; effective `host.json`. A shell-only variable is insufficient evidence; a proposal shows intent only, and deployed state needs separate proof |
+| DI-13 | Worker/runtime configuration and binding settings are correct | Local `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated`; plan-specific Azure and IaC proposal; retained connection names; effective `host.json`. A shell-only variable is insufficient evidence; deployed state needs separate proof |
 | DI-14 | Current Functions project SDK and compatible build setup are effective | `Azure.Functions.Sdk` inline or effective `global.json`, no obsolete Worker.Sdk/indexing property, correct generated-helper handling and SDK-compatible output; apply target-required alias/config now even without a language update |
 | DI-15 | Packaging includes required host configuration and excludes local secrets/settings | Effective output/publish settings and applicable artifact inspection; no secret-bearing file in the diff; do not deploy to prove packaging |
 | DI-16 | Used binding, Durable, and shared-consumer contracts are preserved | Selected behavior/replay/consumer evidence; N/A only for absent surfaces with inventory proof; new Durable instances do not prove old history |
 | DI-POST-01 | After language handoff, the effective TFM and affected toolchain/CI paths match the approved destination | Returned diff and resolved values; `net10.0` only for approved .NET 10; N/A if no language stage is requested/needed |
-| DI-POST-02 | Modern .NET follow-up has the effective threading `ExecutionContext` alias | Project or actually imported configuration; N/A for no language stage or a Framework path whose applicable guide does not require it; earlier applicable rules remain under DI-14 |
+| DI-POST-02 | Follow-up preserves `ExecutionContext` name resolution where used | Effective alias in the project or imported configuration if needed; N/A otherwise; earlier applicable rules remain under DI-14 |
 | DI-POST-03 | Functions follow-up and all affected checks pass on the returned artifact | New restore/build/tests/host/E2E evidence and ID reconciliation; N/A only if no language stage; requested but unavailable handoff stays blocked |
 
 For a mixed app, evaluate DI-11 and DI-16 per applicable surface instead of marking the

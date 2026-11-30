@@ -10,6 +10,8 @@ get-access-token`, `curl`, and `jq` (or PowerShell `ConvertFrom-Json`) are allow
 
 ## ARM requests
 
+The examples use the skill's `Microsoft.Web` compatibility pin, not the latest published spec.
+
 bash:
 
 ```bash
@@ -53,9 +55,9 @@ Notes:
   `az` runs through `az.cmd`, which can split JMESPath containing `{`, `,`, `|`, or `(` even
   when quoted in PowerShell. Keep `--query` to simple paths there, or use `--output-file` and
   parse the file with `ConvertFrom-Json`.
-- `az rest` does not poll long-running operations. Follow ARM-CORE for `202`.
-- To see status codes and headers for polling, add `--verbose` and read the response headers, or
-  use `curl -i` with a token.
+- `az rest` does not poll long-running operations. Follow ARM-CORE.
+- Capture status and headers with a header-aware client. Azure CLI HTTP diagnostics require
+  `--debug`. Do not share debug output because it may contain sensitive data.
 
 ## Data-plane requests (SCM, host admin, Log Analytics)
 
@@ -81,8 +83,8 @@ Remove-Variable ScmToken
 Log Analytics query (works with `az rest` when you pass the resource):
 
 ```bash
-az rest --method post --resource "https://api.loganalytics.io" \
-  --url "https://api.loganalytics.io/v1/workspaces/$WORKSPACE_ID/query" \
+az rest --method post --resource "https://api.loganalytics.azure.com" \
+  --url "https://api.loganalytics.azure.com/v1/workspaces/$WORKSPACE_ID/query" \
   --headers "Content-Type=application/json" --body "@$BODY"
 ```
 

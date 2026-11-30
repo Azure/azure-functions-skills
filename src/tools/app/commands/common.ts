@@ -85,11 +85,12 @@ export async function writeArm(context: ToolContext, step: PlanStep, checkComman
   const url = `${ARM_ENDPOINT}${step.url}`;
   try {
     const response = await context.client.send(step.method, url, ARM_RESOURCE, { body: step.body });
-    if (response.status === 201 || response.status === 202) {
-      const result = await context.client.poll(response, ARM_RESOURCE, waitMs);
-      if (!result.done) throw new ToolError(EXIT.failed, `${step.action} is still running after ${waitMs / 1000}s.`, { next: [`Run \`${checkCommand}\` later. Do not resend.`] });
-      if (result.status !== 'Succeeded') throw new ToolError(EXIT.azure, `${step.action} finished with status ${result.status}.`, { data: result.body });
+    const result = await context.client.poll(response, ARM_RESOURCE, waitMs, step.method === 'PUT' || step.method === 'PATCH' ? url : undefined);
+    if (!result.done) {
+      const detail = result.pollUrl ? `still running after ${waitMs / 1000}s` : 'not confirmed complete; Azure did not provide a polling endpoint';
+      throw new ToolError(EXIT.failed, `${step.action} is ${detail}.`, { next: [`Run \`${checkCommand}\` later. Do not resend.`] });
     }
+    if (result.status !== 'Succeeded') throw new ToolError(EXIT.azure, `${step.action} finished with status ${result.status}.`, { data: result.body });
   } catch (error) {
     if (isOutcomeUnknown(error)) throw outcomeUnknown(error as AzureError, step.action, checkCommand);
     throw error;

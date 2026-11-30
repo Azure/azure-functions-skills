@@ -27,8 +27,9 @@ behavior, use only a separately approved isolated Azure target or keep the check
 
 When packaging is approved, run `func pack`. Inspect the ZIP for root-level
 `host.json`, Linux x64 executable `app`, required assets, and absence of secrets.
-Core Tools preserves executable permissions; do not substitute a hand-built Windows
-ZIP. Remote builds must be disabled for the compiled package.
+Core Tools 4.17.0 sets Unix executable bits and includes only `app` and, if present,
+`host.json`. Verify how required assets are embedded or packaged separately.
+Disable remote builds for the compiled package.
 See the [deployment guide](https://azure.github.io/azure-functions-golang-worker/guides/deployment/).
 
 ## Separate handoffs and rollback
@@ -74,7 +75,7 @@ future conversion requirements; report the plan as delivered, not the app as mig
 | CG-04 | HTTP routes, methods, auth, responses, and middleware match baseline fixtures, or HTTP is absent with a stated reason. |
 | CG-05 | Used message/timer triggers preserve payloads, batch shape, host retries, broker settlement/redelivery, checkpoints, and service settings; intentional failure behavior is verified without duplicate production consumption. |
 | CG-06 | Each unsupported input/output binding has an approved, verified replacement preserving identity/side effects, or no such bindings exist. |
-| CG-07 | The exact local Go worker settings from `docs get migrate/custom-handlers-to-go/conversion` are present, required host/connection/logging settings are retained, and secrets are excluded. The Azure Go runtime proposal, with verified plan-specific schema/values, is recorded in the plan/report; Azure changes remain proposals unless approved and verified. |
+| CG-07 | Local `FUNCTIONS_WORKER_RUNTIME=native` is present, required host/connection/logging settings are retained, and secrets are excluded. The Azure Go runtime proposal records the verified plan-specific schema and values. Azure changes remain proposals unless approved and verified. |
 | CG-08 | The migrated app builds, applicable existing tests pass, and local indexing/listeners are verified for every expected function. |
 | CG-09 | Agreed trigger E2E cases prove business results and required telemetry; missing services or permissions remain blocked. |
 | CG-10 | The package is inspected; cutover remains separately approved; deployment/rollback status, package and settings order, event-source ownership, platform/toolchain handoffs, unverified cloud behavior, and run-owned cleanup are recorded accurately. |

@@ -117,6 +117,8 @@ subscription only when such integration work is approved.
 
 ### RabbitMQ extension 1 to 2
 
+RabbitMQ bindings are supported on Elastic Premium and Dedicated, not Flex Consumption or Consumption.
+
 This transition occurs in bundle v4; it is not a RabbitMQ extension-v4
 upgrade. The [v2.0.0-preview release](https://github.com/Azure/azure-functions-rabbitmq-extension/releases/tag/v2.0.0-preview)
 (2022-03-03) removes separate hostname, port, username and password

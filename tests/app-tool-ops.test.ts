@@ -92,6 +92,48 @@ describe('rest', () => {
     expect(envelope(result.output).data).toMatchObject({ operationStatus: 'Succeeded' });
   });
 
+  it.each([201, 202])('polls an ARM %i provisioning state without headers to terminal failure', async status => {
+    const calls: Call[] = [];
+    const fetch = fakeFetch([
+      on('PUT', SUBNET_ID, { properties: { provisioningState: 'Creating' } }, status),
+      sequence('GET', SUBNET_ID, [
+        { status: 200, body: { properties: { provisioningState: 'Updating' } } },
+        { status: 200, body: { properties: { provisioningState: 'Failed' } } },
+      ]),
+    ], calls);
+    const result = await runCli(['rest', 'PUT', SUBNET_ID, '--api-version', '2024-05-01', '--approve'], deps(fetch));
+    expect(result.exitCode).toBe(EXIT.azure);
+    expect(envelope(result.output).summary).toContain('finished with status Failed');
+    expect(calls.map(call => call.method)).toEqual(['PUT', 'GET', 'GET']);
+    expect(calls[1].url).toBe(calls[0].url);
+  });
+
+  it('keeps polling a 201 Location response while provisioning is pending', async () => {
+    const fetch = fakeFetch([
+      on('PUT', SUBNET_ID, { properties: { provisioningState: 'Creating' } }, 201, { location: 'https://management.azure.com/op/2' }),
+      sequence('GET', '/op/2', [
+        { status: 200, body: { properties: { provisioningState: 'Updating' } } },
+        { status: 200, body: { properties: { provisioningState: 'Succeeded' } } },
+      ]),
+    ]);
+    const result = await runCli(['rest', 'PUT', SUBNET_ID, '--api-version', '2024-05-01', '--approve'], deps(fetch));
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(envelope(result.output).data).toMatchObject({ operationStatus: 'Succeeded', body: { properties: { provisioningState: 'Succeeded' } } });
+  });
+
+  it('reports an ARM Location operation status instead of treating HTTP 200 as success', async () => {
+    const fetch = fakeFetch([
+      on('PUT', SUBNET_ID, {}, 201, { location: 'https://management.azure.com/op/3' }),
+      sequence('GET', '/op/3', [
+        { status: 200, body: { status: 'InProgress' } },
+        { status: 200, body: { status: 'Canceled' } },
+      ]),
+    ]);
+    const result = await runCli(['rest', 'PUT', SUBNET_ID, '--api-version', '2024-05-01', '--approve'], deps(fetch));
+    expect(result.exitCode).toBe(EXIT.azure);
+    expect(envelope(result.output).summary).toContain('finished with status Canceled');
+  });
+
   it('treats list POSTs as reads and keeps only key names', async () => {
     const fetch = fakeFetch([on('POST', '/host/default/listkeys', { masterKey: 'mk-secret', functionKeys: { default: 'fk-secret' } })]);
     const result = await runCli(['rest', 'POST', `${APP_ID}/host/default/listkeys`, '--api-version', '2024-11-01'], deps(fetch));

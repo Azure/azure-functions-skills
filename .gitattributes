@@ -2,3 +2,5 @@
 .github/plugins/azure-functions-skills/hooks/runtime/** text eol=lf
 .github/plugins/azure-functions-skills/skills/azure-functions/scripts/functions.mjs text eol=lf
 *.gz binary
+starter/** -text
+templates/starter/apps/** -text

@@ -15,7 +15,8 @@ These sources describe the models. They are not a dedicated migration guide. Pre
    states that mixing v1 and v2 functions in the same app is not supported. If the
    user wants a partial migration, split the app only with separate approval.
 2. Create `function_app.py` at the project root with `app = func.FunctionApp()`.
-   The main file must use that name. For a large app, put related functions in
+   This is the default and recommended name. For an existing project, check
+   `PYTHON_SCRIPT_FILE_NAME` for an override. For a large app, put related functions in
    `func.Blueprint()` files and register each with `app.register_functions(bp)`.
    If the app has Durable orchestrator, activity, entity, or client functions, use
    `app = df.DFApp()` from `azure.durable_functions` instead. Only `DFApp` and

@@ -44,7 +44,7 @@ export const logStreamCommands: CommandSpec[] = [
     usage: 'logs tail --app <name|id> [--slot <s>] [--seconds 30] [--invoke <function>] [--approve]',
     description: 'Watch the live log stream for a bounded time (no portal needed), with the current instance list. --invoke calls a function once while watching.',
     details: [
-      'Windows: turns on Functions debug mode first (the same marker file the portal log stream writes; file logging stays on for 15 minutes), then streams LogFiles/Application/Functions over Kudu. Lines from every instance appear because the log files are shared.',
+      'Windows: streams existing Functions file logs over Kudu without changing the app. With --invoke, it also tries to enable file logging for 15 minutes by writing a debug marker.',
       'Linux (Premium/Dedicated): streams the container log over Kudu; no debug mode is needed.',
       'Flex Consumption and Container Apps have no Kudu log stream: use `logs query` (Application Insights, 1-5 minute delay).',
       '--seconds 1-120 (default 30). Returns up to 200 de-duplicated, redacted lines; the connection banner is dropped.',
@@ -81,8 +81,8 @@ export const logStreamCommands: CommandSpec[] = [
 
       const findings: Finding[] = [];
       const linux = (site.kind ?? '').toLowerCase().includes('linux');
-      let debugMode = 'not needed (Linux container log)';
-      if (!linux) {
+      let debugMode = linux ? 'not needed (Linux container log)' : 'not changed (read-only)';
+      if (!linux && fnName) {
         try {
           await client.send('PUT', `https://${host}${SENTINEL_PATH}`, SCM_RESOURCE, { rawBody: SENTINEL_TEXT, headers: { 'If-Match': '*' } });
           debugMode = 'on for 15 min (function logs are written to files)';
@@ -109,7 +109,7 @@ export const logStreamCommands: CommandSpec[] = [
         findings.push({
           severity: 'info',
           code: 'NoLogLines',
-          message: `No log lines in ${seconds}s. The stream only shows new events.`,
+          message: `No log lines in ${seconds}s. The stream only shows new events.${!linux && !fnName ? ' Windows shows only events already being written to files.' : ''}`,
           fix: `Trigger the function while watching (\`--invoke <function>\`), widen --seconds, or read recent history with \`logs query ${app.ref} --preset traces --since 30m\`.`,
         });
       }

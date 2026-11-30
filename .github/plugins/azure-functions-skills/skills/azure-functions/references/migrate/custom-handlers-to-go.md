@@ -43,18 +43,17 @@ plan; refresh on a conflict, changed target, or missing detail.
 | [Triggers and bindings](https://azure.github.io/azure-functions-golang-worker/concepts/triggers-and-bindings/) | Handler types and supported binding model |
 | [Registration APIs](https://github.com/Azure/azure-functions-golang-worker/blob/v1.0.0/sdk/app.go) and [options](https://github.com/Azure/azure-functions-golang-worker/blob/v1.0.0/sdk/options.go) | Dated v1.0.0 API evidence; use the selected release's source when different |
 | [Worker releases](https://github.com/Azure/azure-functions-golang-worker/releases) | Published compatible versions, not `main` or invented tags |
-| [Core Tools 4.16.0 release](https://github.com/Azure/azure-functions-core-tools/releases/tag/4.16.0) | Verified Go GA on Flex and preview support on Linux Elastic Premium/Dedicated |
+| [Core Tools 4.16.0 release](https://github.com/Azure/azure-functions-core-tools/releases/tag/4.16.0) | Announces Linux Elastic Premium and Dedicated preview |
 
 The core worker v1.0.0 is generally available on Linux Flex Consumption. Linux
-Elastic Premium and Dedicated support is a preview rollout: confirm availability
+Elastic Premium and Dedicated preview is announced by Core Tools, but Learn lists Flex only. Confirm availability
 for the actual plan, SKU, and region. Do not force a move to Flex or promise all
 preview targets are available. Windows-hosted Azure apps and Linux Consumption
 are not supported Go worker hosting targets; Windows local development is supported.
 
 Reviewed minimums: Go 1.24 for the core worker, Core Tools 4.12 for Flex, and Azure
-CLI 2.87.0 when approved Azure operations need it. Use Core Tools 4.16.0 or later
-for Elastic Premium/Dedicated; 4.16.0 is the verified supporting baseline, not a
-claim about the earliest supporting release. Do not treat 4.12 as sufficient.
+CLI 2.87.0 when approved Azure operations need it. If the preview is confirmed for
+Elastic Premium or Dedicated, use Core Tools 4.16.0 or later as a conservative floor.
 Extension modules can require Go 1.25
 or later; inspect the selected modules' `go.mod` files. An unmet version floor needs
 a separately approved toolchain stage, not a silent version change. Run

@@ -36,12 +36,12 @@ Apply the same approval gate as every other change. These are source patches, so
 
 | Finding | Remediation |
 | --- | --- |
-| Panic risk in a user-started goroutine | Wrap the goroutine body so panics become errors. With `errgroup`, `defer sdk.RecoverTo(ctx, &err)` inside the `g.Go` closure. With a `WaitGroup`, defer `wg.Done` **before** `RecoverTo` so the error is assigned before `Wait` unblocks. |
+| Panic risk in an invocation-critical goroutine | Make `err` the named return of the `g.Go` closure, `defer sdk.RecoverTo(ctx, &err)`, and return any error from `g.Wait()` to the caller. With a `WaitGroup`, defer `wg.Done` **before** `RecoverTo` so the error is assigned before `Wait` unblocks. |
 | Client created per invocation | Move the client to package scope, initialized once with `sync.Once`, and reuse it across invocations. |
 | Worker module tracks `main` or a pseudo-version | `go get github.com/azure/azure-functions-golang-worker@<published-tag>` then `go mod tidy`. Note the module path is lower-case. |
-| `FUNCTIONS_WORKER_RUNTIME` is `go` or `golang` | Set it to `native` in app settings and `local.settings.json`. |
-| `function.json` present | Delete it and confirm the equivalent `app.*` registration exists in code. |
-| Extension trigger never fires | Add the blank import for the trigger package, for example `_ "github.com/azure/azure-functions-golang-worker/triggers/blob"`. |
+| `FUNCTIONS_WORKER_RUNTIME` is `go` or `golang` | Use `native` locally and on deployed plans that use the setting. On Flex, select Go in the code-package runtime configuration instead. |
+| Confirmed metadata conflict in a Go worker app | Fix the conflicting metadata and confirm equivalent `app.*` registration. Keep required metadata for custom handlers. |
+| Extension trigger never fires | Check the host extension and event delivery. For an SDK-type factory that requires registration, add its blank import, such as `_ "github.com/azure/azure-functions-golang-worker/triggers/blob"` for Go Blob. |
 | `go` directive below the worker minimum | Raise the `go` directive in `go.mod` and install a matching toolchain. |
 
 After a Go source change, run `local verify` (or `func start`) and invoke the trigger for real. `func start` performs the `go build` itself, so a separate build step is not needed.

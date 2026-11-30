@@ -11,7 +11,7 @@ import type { CommandSpec } from './types.js';
 const ACTIVITY_LOG_API_VERSION = '2015-04-01';
 
 function listSettings(client: AzureClient, app: AppTarget): Promise<{ properties: Record<string, string> }> {
-  return client.arm('POST', `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true });
+  return client.arm('POST', `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true });
 }
 
 interface FunctionEnvelope {
@@ -176,30 +176,30 @@ export const readCommands: CommandSpec[] = [
   {
     name: 'settings list',
     usage: 'settings list --app <name|id> [--slot <s>]',
-    description: 'List app settings and connection strings with secrets redacted and Key Vault reference status.',
+    description: 'List names and metadata for app settings and connection strings, including Key Vault reference status. Values are not shown.',
     handler: async (args, { client }) => {
       const app = await target(client, args);
       const [settings, connectionStrings, sticky] = await Promise.all([
         listSettings(client, app),
-        client.arm<{ properties: Record<string, { value: string; type: string }> }>('POST', `${app.id}/config/connectionstrings/list`, WEB_API_VERSION, { idempotent: true }),
+        client.arm<{ properties: Record<string, { type: string }> }>('POST', `${app.id}/config/connectionstrings/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true }),
         readSlotConfigNames(client, app),
       ]);
       const isSticky = (names: string[] | null | undefined, name: string): true | undefined => (names ?? []).some(item => item.toLowerCase() === name.toLowerCase()) || undefined;
-      const views = redactSettings(settings.properties).map(view => ({ ...view, sticky: isSticky(sticky?.properties?.appSettingNames, view.name) }));
+      const views = redactSettings(settings.properties).map(({ name, source }) => ({ name, source, sticky: isSticky(sticky?.properties?.appSettingNames, name) }));
       const findings: Finding[] = [];
-      let keyVaultReferences: { name: string; status?: string; details?: string }[] | undefined;
+      let keyVaultReferences: { name: string; status?: string }[] | undefined;
       if (views.some(view => view.source === 'keyVaultReference')) {
-        const refs = await client.arm<{ value: { name: string; properties: { status?: string; details?: string } }[] }>('GET', `${app.id}/config/configreferences/appsettings`, WEB_API_VERSION);
-        keyVaultReferences = refs.value.map(ref => ({ name: ref.name.split('/').pop() ?? ref.name, status: ref.properties.status, details: ref.properties.details }));
+        const refs = await client.arm<{ value: { name: string; properties: { status?: string } }[] }>('GET', `${app.id}/config/configreferences/appsettings`, WEB_API_VERSION, { omitErrorDetails: true });
+        keyVaultReferences = refs.value.map(ref => ({ name: ref.name.split('/').pop() ?? ref.name, status: ref.properties.status }));
         for (const ref of keyVaultReferences.filter(item => item.status && item.status !== 'Resolved')) {
-          findings.push({ severity: 'error', code: 'KeyVaultReferenceUnresolved', message: `${ref.name}: ${ref.status}. ${ref.details ?? ''}`.trim(), fix: 'Grant the app identity "Key Vault Secrets User" on the vault and check the secret URI.' });
+          findings.push({ severity: 'error', code: 'KeyVaultReferenceUnresolved', message: `${ref.name}: ${ref.status}.`, fix: 'Grant the app identity "Key Vault Secrets User" on the vault and check the secret URI.' });
         }
       }
       return {
-        summary: `${views.length} app setting(s), ${Object.keys(connectionStrings.properties).length} connection string(s). Secret values are redacted.`,
+        summary: `${views.length} app setting(s), ${Object.keys(connectionStrings.properties).length} connection string(s). Values are not shown.`,
         data: {
           appSettings: views,
-          connectionStrings: Object.entries(connectionStrings.properties).map(([name, value]) => ({ name, type: value.type, value: '<redacted>', sticky: isSticky(sticky?.properties?.connectionStringNames, name) })),
+          connectionStrings: Object.entries(connectionStrings.properties).map(([name, { type }]) => ({ name, type, sticky: isSticky(sticky?.properties?.connectionStringNames, name) })),
           keyVaultReferences,
         },
         findings,

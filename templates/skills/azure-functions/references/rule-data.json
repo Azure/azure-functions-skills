@@ -1,5 +1,5 @@
 {
-  "$comment": "Values that the deterministic rules of check project and check app read. The rule code has no copy of these values. Each entry has its own source and checkedOn date. kind is official (compare the value with the source page) or heuristic (review it on a schedule). A newer published copy at https://raw.githubusercontent.com/microsoft/azure-dev-tools/main/data/azure-functions/rule-data.json replaces this file without a release.",
+  "$comment": "Bundled values read by check project and check app. Entries cite their source and checkedOn date. kind is official (compare with the source) or heuristic (review on a schedule). The tool falls back to this file when no published snapshot is available.",
   "schemaVersion": 1,
   "checkedOn": "2026-10-04",
   "extensionBundle": {
@@ -24,11 +24,11 @@
       },
       {
         "name": "WEBSITE_CONTENTOVERVNET",
-        "replacement": "the vnetContentShareEnabled site property"
+        "replacement": "properties.outboundVnetRouting.contentShareTraffic=true (vnetContentShareEnabled remains compatible; not for Flex)"
       },
       {
         "name": "WEBSITE_VNET_ROUTE_ALL",
-        "replacement": "the vnetRouteAllEnabled site setting"
+        "replacement": "properties.outboundVnetRouting.allTraffic=true, or applicationTraffic=true for app traffic only (vnetRouteAllEnabled remains compatible; not for Flex)"
       },
       {
         "name": "AZURE_FUNCTION_PROXY_DISABLE_LOCAL_CALL",
@@ -51,8 +51,7 @@
       },
       {
         "name": "FUNCTIONS_WORKER_RUNTIME",
-        "replacement": "functionAppConfig.runtime.name",
-        "platformManaged": true
+        "replacement": "functionAppConfig.runtime.name"
       },
       {
         "name": "FUNCTIONS_WORKER_RUNTIME_VERSION",
@@ -138,7 +137,7 @@
     "checkedOn": "2026-10-02",
     "source": "https://learn.microsoft.com/azure/azure-functions/functions-reference-python",
     "package": "azure-functions-worker",
-    "runtimePackage": "azure-functions-runtime"
+    "runtimePackage": "azure-functions-runtime for model v2 or azure-functions-runtime-v1 for model v1"
   },
   "go": {
     "kind": "official",

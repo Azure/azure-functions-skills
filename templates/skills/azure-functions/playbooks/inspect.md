@@ -25,13 +25,16 @@ and cite the Learn section you used. Do not answer product facts from memory.
 | Slots and sticky settings | `slots list --app <app>` |
 | What changed | `changes --app <app> --since 24h` |
 | Logs | `logs query --app <app> --preset <errors\|exceptions\|failures\|requests\|traces\|instances>` |
-| Live output | `logs tail --app <app> --seconds 30` |
+| Near-real-time telemetry | Application Insights Live Metrics, when configured |
+| Existing Kudu logs (eligible plans) | `logs tail --app <app> --seconds 30` without `--invoke` |
 
 3. Report `summary` and `findings`. Follow `next` only when it answers the user's question.
 
 ## Guardrails
 
 - Read only. If the user then asks for a change, switch to the matching playbook.
+- Do not pass `--invoke` during inspection. Without it, `logs tail` reads existing Windows file
+  logs without changing the app.
 - Secrets appear only as presence. Never print key values or secret settings.
 
 ## Done when

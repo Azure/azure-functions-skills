@@ -29,8 +29,9 @@ names and values the Learn section gives; do not invent them.
 
 - Collection PUTs replace everything: read, merge, and write the full collection.
 - On Flex Consumption, the tool rejects settings that Flex does not allow; follow its `fix`.
-- After a Key Vault reference, check the reference status the tool reports; a role assignment
-  on the vault may be needed for the app identity (or the slot identity).
+- Check the reported Key Vault reference status. Verify the selected identity: by default the
+  system-assigned identity is slot-specific. `keyVaultReferenceIdentity` can select a shared
+  user-assigned identity. Request RBAC or access-policy changes only if access is missing.
 
 ## Done when
 

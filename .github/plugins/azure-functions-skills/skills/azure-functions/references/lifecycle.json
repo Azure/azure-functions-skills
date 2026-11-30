@@ -1,5 +1,5 @@
 {
-  "$comment": "Support dates for Azure Functions languages, programming models, host versions, extension bundles, and hosting plans. The functions tool (lifecycle, check project, check app) uses this file as its offline snapshot. It prefers live language dates from the Azure functionAppStacks API and a published copy (microsoft/azure-dev-tools data/azure-functions/lifecycle.json) with a later checkedOn. Keep each date tied to an official source. A null end means that no confirmed date exists.",
+  "$comment": "Support dates for Azure Functions languages, programming models, host versions, extension bundles, and hosting plans. The tool uses this file when no published snapshot is available and overlays live ARM language records when online. Keep each date tied to an official source. A null end means that no confirmed date exists.",
   "schemaVersion": 1,
   "checkedOn": "2026-11-15",
   "languageVersions": {
@@ -207,11 +207,11 @@
   },
   "extensionBundles": {
     "1": {
-      "status": "unsupported",
+      "status": "deprecated",
       "source": "https://learn.microsoft.com/azure/azure-functions/extension-bundles"
     },
     "2": {
-      "status": "unsupported",
+      "status": "deprecated",
       "source": "https://learn.microsoft.com/azure/azure-functions/extension-bundles"
     },
     "3": {
@@ -235,7 +235,7 @@
       "runtimeStop": {
         "hostVersion": "~3",
         "end": "2026-09-30",
-        "source": "https://learn.microsoft.com/azure/azure-functions/consumption-plan"
+        "source": "https://learn.microsoft.com/azure/azure-functions/functions-versions#retired-versions"
       }
     }
   }

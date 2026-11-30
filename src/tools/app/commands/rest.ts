@@ -156,6 +156,7 @@ export const restCommands: CommandSpec[] = [
       const body = await readBody(args, context);
       const url = buildUrl(target, args, method, context);
       const display = scrubText(url.replace(ARM_ENDPOINT, ''));
+      const waitSeconds = read ? 0 : intFlag(args, 'wait', 120, 1800);
 
       if (!read) {
         const plan: WritePlan = { risk: method === 'DELETE' ? 'R2' : 'R1', impact: `${method} ${display}`, steps: [{ action: 'request', method, url: display, body }] };
@@ -173,15 +174,20 @@ export const restCommands: CommandSpec[] = [
       const findings: Finding[] = [];
       let finalBody = response.body;
       let operationStatus: string | undefined;
-      if (!read && (response.status === 201 || response.status === 202) && (response.headers['azure-asyncoperation'] || response.headers.location)) {
-        const waitSeconds = intFlag(args, 'wait', 120, 1800);
-        const result = await context.client.poll(response, target.resource, waitSeconds * 1000);
-        operationStatus = result.status;
+      if (!read) {
+        const resourceUrl = target.kind === 'arm' && (method === 'PUT' || method === 'PATCH') ? url : undefined;
+        const result = await context.client.poll(response, target.resource, waitSeconds * 1000, resourceUrl);
+        if (result.pollUrl || !result.done) operationStatus = result.status;
         if (!result.done) {
-          findings.push({ severity: 'warning', code: 'OperationPending', message: `Still running after ${waitSeconds}s.`, fix: `Check later with \`rest GET ${scrubText(result.pollUrl ?? '')}\`. Do not resend the write.` });
+          findings.push({
+            severity: 'warning',
+            code: 'OperationPending',
+            message: result.pollUrl ? `Still running after ${waitSeconds}s.` : 'Not confirmed complete; Azure did not provide a polling endpoint.',
+            fix: result.pollUrl ? `Check later with \`rest GET ${scrubText(result.pollUrl)}\`. Do not resend the write.` : 'Check the resource later. Do not resend the write.',
+          });
         } else if (result.status !== 'Succeeded') {
           throw new ToolError(EXIT.azure, `${method} ${display} finished with status ${result.status}.`, { data: redactResponse(target.path, result.body) });
-        } else if (result.body !== undefined && response.headers.location && !response.headers['azure-asyncoperation']) {
+        } else if (result.body !== undefined && result.pollUrl && !response.headers['azure-asyncoperation']) {
           finalBody = result.body;
         }
       }

@@ -34,7 +34,8 @@ Open only the playbook that matches the request. Mixed requests: inspect first, 
 
 Run with Node 18+. `<skill-dir>` is the directory that contains this file.
 `node <skill-dir>/scripts/functions.mjs <command> [flags]` (`help`, `<command> --help`).
-It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one JSON envelope:
+It uses the current `az` (then `azd`) sign-in and prints one JSON envelope. Do not share raw
+output that may contain sensitive values:
 `ok`, `status`, `summary`, `data`, `findings`, `next` (`--lean` prints `data` only).
 `--app` takes a name or resource ID; `--slot <name>` targets a slot. Write commands without
 `--approve` print the plan (exit 5) and change nothing.
@@ -44,17 +45,17 @@ It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one J
 | `env check` | Local tools (Core Tools, language, az/azd) and sign-in; run before local work |
 | `templates list` | Official project templates and supported runtime versions |
 | `templates get` | Write a template to an empty folder, or stage it for an existing project |
-| `local verify` | Run the project locally once, call one HTTP function, stop the host |
+| `local verify` | Start the host, list indexed functions, call an eligible HTTP function if available, then stop the host |
 | `infra provision` | Preview azd Bicep provisioning (exit 5), then provision and list the new apps |
 | `deploy code` | Package with `func pack`, plan (exit 5), then upload, track, and check functions |
-| `lifecycle` | Support dates for languages, host, bundles, plans (live, then snapshot) |
+| `lifecycle` | Support dates from a snapshot with live ARM language records overlaid (`--offline`: bundled snapshot only) |
 | `check project` | Rule-based scan of a local project (config, lifecycle, deprecated, secrets) |
 | `check app` | Rule-based scan of a deployed app (lifecycle, plan, settings, access, alerts) |
 | `app find` | List Function Apps |
 | `app inspect` | Plan, runtime, scale, storage, identity, network, findings |
 | `functions list` | Functions, triggers, routes, auth levels |
 | `functions invoke` | Call a function once (key never printed) |
-| `settings list` | Settings and connection strings (redacted), Key Vault reference status |
+| `settings list` | Names, sticky flags, connection string types, and Key Vault reference status. No values. |
 | `settings set` | Add or change settings (merged, verified) |
 | `settings delete` | Remove settings (others kept, verified) |
 | `keys list` | Key names, never values |
@@ -63,7 +64,7 @@ It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one J
 | `metrics` | Azure Monitor metrics (plan defaults or `--metric`; `data.unavailable`; App Insights `data.requests` when no Http5xx) |
 | `deployments list` | Deployment history |
 | `logs query` | Application Insights presets or KQL |
-| `logs tail` | Live log stream for a bounded time |
+| `logs tail` | Bounded Kudu stream. `--invoke` runs real code and attempts to enable Windows file logging. |
 | `changes` | Activity Log |
 | `restart` | Restart once and verify |
 | `app delete` | Delete an app (R2; plan kept unless `--delete-empty-plan`) |
@@ -72,7 +73,7 @@ It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one J
 | `slots swap` | Swap once and verify |
 | `vnet integrate` | Regional VNet integration |
 | `vnet remove` | Remove VNet integration |
-| `rest` | Any Azure REST call the commands do not cover |
+| `rest` | HTTPS calls to allowlisted ARM, Kudu SCM, and Log Analytics hosts |
 | `docs list` | Recipe topics and the Learn index version |
 | `docs search` | Recipes and Microsoft Learn sections |
 | `docs get` | Read one recipe or Learn section |
@@ -84,8 +85,9 @@ It uses the current `az` (then `azd`) sign-in, redacts secrets, and prints one J
 2. `api find` → `rest` with the returned path and api-version.
 3. Nothing matches: say so and stop. **Never guess a URL, api-version, or body.**
 
-Do not open `references/` files directly; read them through `docs get`. Use `az rest` or `curl`
-only if `rest` itself fails with exit 1.
+Do not open `references/` files directly; read them through `docs get`. For supported hosts,
+use `az rest` or `curl` only if `rest` fails with exit 1. Use a separate authenticated client
+for operations outside the allowlist, such as Microsoft Graph.
 
 | Exit | Do this |
 | --- | --- |
@@ -107,7 +109,8 @@ only if `rest` itself fails with exit 1.
 
 - Resolve the target first; never act on a guessed app. Approval covers one target and one change.
 - Show secrets only as presence. Collection PUTs replace everything: read, merge, write all.
-- Write commands verify themselves; do not re-read unless `findings` says unverified.
+- Check the command's verification result. For generic `rest` writes, use the recipe's readback
+  to verify final resource state.
 - Never resend an uncertain write; read state first.
 - One tool command per shell call; pass multi-line input with `--body-file` or `--kql-file`.
 - Report the resource touched, the result, and the verification.

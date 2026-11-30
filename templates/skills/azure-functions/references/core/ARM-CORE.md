@@ -7,13 +7,14 @@ CLI translation (bash and PowerShell) is in [COMMON-CLI.md](COMMON-CLI.md).
 
 - Base URL: `https://management.azure.com`
 - `Microsoft.Web` (sites, slots, plans, functions, keys, config, detectors): **`api-version=2024-11-01`**.
-  Use this version for every `Microsoft.Web` call. Do not mix versions within one task.
+  This is the skill's compatibility pin, not the latest GA spec. Use a newer version only
+  for operations verified against that version. The 2026-09-01 spec covers the sampled App Service operations.
 - Other providers used by this skill:
 
 | Provider | api-version |
 | --- | --- |
 | `Microsoft.ResourceGraph/resources` | `2022-10-01` |
-| `Microsoft.ResourceHealth/availabilityStatuses` | `2022-10-01` |
+| `Microsoft.ResourceHealth/availabilityStatuses/current` | `2022-10-01` |
 | `Microsoft.Insights/metrics` | `2023-10-01` |
 | `Microsoft.Insights/eventtypes/management/values` (Activity Log) | `2015-04-01` |
 | `Microsoft.Resources/deployments` | `2024-03-01` |
@@ -21,8 +22,8 @@ CLI translation (bash and PowerShell) is in [COMMON-CLI.md](COMMON-CLI.md).
 Abbreviations used in every reference:
 
 - `{site}` = `/subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.Web/sites/{app}`
-- `{slotSite}` = `{site}/slots/{slot}`. Every site-level path below also works under `{slotSite}`
-  unless a reference says otherwise.
+- `{slotSite}` = `{site}/slots/{slot}`. Use explicit slot operations where supported.
+  `GET {site}/config/slotConfigNames` stays at the parent app.
 - `{av}` = `api-version=2024-11-01`
 
 ## Authentication
@@ -56,6 +57,8 @@ Content-Type: application/json
    `[A-Za-z0-9-]` before inserting them into a query.
 
 Record the resolved `subscriptionId`, `resourceGroup`, `name`, and `id`; reuse them for every call.
+This query covers `Microsoft.Web` sites, including the legacy Container Apps integration.
+It does not discover Functions hosted directly on `Microsoft.App/containerApps`.
 
 ## Plan detection
 
@@ -66,17 +69,23 @@ Read `{site}` and its `properties.serverFarmId` plan. Classify:
 | `properties.functionAppConfig` present, or plan `sku.name` = `FC1` | Flex Consumption |
 | plan `sku.tier` = `Dynamic` (`Y1`) | Consumption (legacy) |
 | plan `sku.tier` = `ElasticPremium` (`EP1`-`EP3`) | Premium |
-| `properties.managedEnvironmentId` present | Azure Container Apps hosting |
+| `properties.managedEnvironmentId` present on a `Microsoft.Web` site | Legacy Azure Container Apps integration |
 | anything else | Dedicated (App Service) |
 
 `kind` containing `linux` means Linux. Several operations differ by plan; references say where.
 
 ## Long-running operations
 
-- `200`/`201`/`204`: done. Read the resource back to verify.
-- `202 Accepted`: poll `Azure-AsyncOperation` if present, otherwise `Location`, with GET every
-  `Retry-After` seconds (default 10). Stop at a terminal status (`Succeeded`, `Failed`, `Canceled`)
-  or after 15 minutes, and report the last state. `az rest` does not poll for you.
+- `201` and `202` can start asynchronous operations. Check the operation contract, response
+  headers, and `properties.provisioningState` before treating a response as final.
+- Poll `Azure-AsyncOperation` first, or `Location` if absent. Honor `Retry-After`.
+  The async response reports terminal states such as `Succeeded`, `Failed`, and `Canceled`.
+  A `Location` endpoint can signal completion by HTTP status without a JSON `status`.
+- If non-terminal `provisioningState` is the only signal, poll the resource. The bundled
+  tool follows this order. Never report completion while Azure reports a pending state.
+  For manual polling, stop after 15 minutes and report the last observed state.
+  `az rest` does not poll for you.
+- Read the resource back after successful completion.
 
 ## Retries and errors
 

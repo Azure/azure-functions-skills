@@ -17,7 +17,7 @@ Rules for calls to the Functions host admin API on the app's own host name.
 | Purpose | Request |
 | --- | --- |
 | Host status | `GET /admin/host/status` |
-| Run a non-HTTP-triggered function | `POST /admin/functions/{functionName}` with `Content-Type: application/json` and body `{"input":"<string>"}` |
+| Run a non-HTTP-triggered function | `POST /admin/functions/{functionName}` with `Content-Type: application/json`. Use `{}` if no input is needed. Learn documents string, number, or boolean input. Serialize structured data as a string in `input`, and use the string form when required by the trigger. |
 
 Rules:
 
@@ -26,6 +26,8 @@ Rules:
 - HTTP-triggered functions are invoked through their normal URL, not this admin endpoint. Use the
   function `invoke_url_template` from `GET {site}/functions/{functionName}?{av}` and, when the auth
   level is `function`, a function key sent as `x-functions-key`.
-- `403` with `Ip Forbidden` means access restrictions block the caller. Report it; do not change
-  restrictions to work around it.
-- Admin endpoints are unreachable when the app is stopped or has no public network access.
+- For `403 Ip Forbidden`, check the endpoint and network configuration before attributing the
+  response to access rules. Do not change restrictions to work around it.
+- When admin calls fail, check whether the app is running, `publicNetworkAccess`, private DNS
+  and reachability, and `functionsRuntimeAdminIsolationEnabled`. Admin calls can reach an
+  enabled host through Private Link. The master key does not override admin isolation.

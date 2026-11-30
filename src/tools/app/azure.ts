@@ -38,6 +38,8 @@ export interface RequestOptions {
   /** Sent as-is instead of JSON (for example a Kudu VFS file or a zip package). Set Content-Type in `headers`. */
   rawBody?: string | Uint8Array;
   headers?: Record<string, string>;
+  /** Do not print service or transport error text when the request can carry setting values. */
+  omitErrorDetails?: boolean;
 }
 
 const MAX_RETRIES = 3;
@@ -83,7 +85,8 @@ export class AzureClient {
           await this.deps.sleep(backoff(attempt));
           continue;
         }
-        throw new AzureError(0, 'NetworkError', `Request to ${describeUrl(url)} failed: ${scrubText(String(error))}`);
+        const detail = options.omitErrorDetails ? '' : `: ${scrubText(String(error))}`;
+        throw new AzureError(0, 'NetworkError', `Request to ${describeUrl(url)} failed${detail}`);
       }
       const text = await response.text();
       if (response.status >= 200 && response.status < 300) {
@@ -93,7 +96,7 @@ export class AzureClient {
         await this.deps.sleep(retryAfter(response) ?? backoff(attempt));
         continue;
       }
-      throw toAzureError(response.status, text, url);
+      throw toAzureError(response.status, options.omitErrorDetails ? undefined : text, url);
     }
   }
 
@@ -140,13 +143,22 @@ export class AzureClient {
   }
 
   /**
-   * Follows an accepted long-running operation through `Azure-AsyncOperation` or `Location` until it
-   * finishes or `timeoutMs` of waiting has passed. Polls are reads, so they are retried; the write never is.
+   * Checks a write for completion, following Azure-AsyncOperation, Location, or ARM provisioningState.
+   * resourceUrl is the original resource URL for PUT/PATCH when a provisioning state is the only signal.
    */
-  async poll(accepted: AzureResponse, resource: string, timeoutMs: number): Promise<PollResult> {
-    const asyncUrl = accepted.headers['azure-asyncoperation'];
-    const pollUrl = asyncUrl ?? accepted.headers.location;
-    if (!pollUrl) return { done: true, status: 'Succeeded', body: accepted.body };
+  async poll(accepted: AzureResponse, resource: string, timeoutMs: number, resourceUrl?: string): Promise<PollResult> {
+    const acceptedStatus = accepted.status === 201 || accepted.status === 202;
+    const asyncUrl = acceptedStatus ? accepted.headers['azure-asyncoperation'] : undefined;
+    const location = acceptedStatus ? accepted.headers.location : undefined;
+    const readState = (body: unknown): string | undefined => resource === ARM_RESOURCE ? provisioningState(body) : undefined;
+    const state = readState(accepted.body);
+    const hasPendingState = state !== undefined && !TERMINAL.has(state);
+    const pollUrl = asyncUrl ?? location ?? (hasPendingState ? resourceUrl : undefined);
+    if (!pollUrl) {
+      if (state && TERMINAL.has(state)) return { done: true, status: state, body: accepted.body };
+      if (accepted.status === 202 || hasPendingState) return { done: false, status: 'InProgress' };
+      return { done: true, status: 'Succeeded', body: accepted.body };
+    }
     let waitMs = retryAfterMs(accepted.headers['retry-after']) ?? DEFAULT_POLL_MS;
     let waited = 0;
     for (;;) {
@@ -155,11 +167,10 @@ export class AzureClient {
       waited += waitMs;
       const response = await this.send('GET', pollUrl, resource, { idempotent: true });
       waitMs = retryAfterMs(response.headers['retry-after']) ?? DEFAULT_POLL_MS;
-      if (asyncUrl) {
-        const operation = response.body as { status?: string; error?: unknown } | undefined;
-        const status = operation?.status ?? 'Unknown';
-        if (TERMINAL.has(status)) return { done: true, status, body: operation, pollUrl };
-      } else if (response.status !== 202) {
+      const status = asyncUrl ? operationStatus(response.body)
+        : readState(response.body) ?? (location && resource === ARM_RESOURCE ? operationStatus(response.body) : undefined);
+      if (status && TERMINAL.has(status)) return { done: true, status, body: response.body, pollUrl };
+      if (location && !asyncUrl && !status && response.status !== 202) {
         return { done: true, status: 'Succeeded', body: response.body, pollUrl };
       }
     }
@@ -188,6 +199,17 @@ export interface PollResult {
 const DEFAULT_POLL_MS = 5000;
 const TERMINAL = new Set(['Succeeded', 'Failed', 'Canceled', 'Cancelled']);
 const POLL_HEADERS = ['azure-asyncoperation', 'location', 'retry-after'];
+
+function provisioningState(body: unknown): string | undefined {
+  const resource = body as { properties?: { provisioningState?: unknown } } | undefined;
+  const state = resource?.properties?.provisioningState;
+  return typeof state === 'string' && state ? state : undefined;
+}
+
+function operationStatus(body: unknown): string | undefined {
+  const status = (body as { status?: unknown } | undefined)?.status;
+  return typeof status === 'string' && status ? status : undefined;
+}
 
 function pickHeaders(response: HttpResponse): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -226,15 +248,17 @@ function describeUrl(url: string): string {
   return `${parsed.host}${parsed.pathname}`;
 }
 
-function toAzureError(status: number, text: string, url: string): AzureError {
+function toAzureError(status: number, text: string | undefined, url: string): AzureError {
   let code = `Http${status}`;
-  let message = text.slice(0, 500);
-  try {
-    const parsed = JSON.parse(text) as { error?: { code?: string; message?: string }; Code?: string; Message?: string };
-    code = parsed.error?.code ?? parsed.Code ?? code;
-    message = parsed.error?.message ?? parsed.Message ?? message;
-  } catch {
-    // Non-JSON error bodies are reported as text.
+  let message = text?.slice(0, 500);
+  if (text) {
+    try {
+      const parsed = JSON.parse(text) as { error?: { code?: string; message?: string }; Code?: string; Message?: string };
+      code = parsed.error?.code ?? parsed.Code ?? code;
+      message = parsed.error?.message ?? parsed.Message ?? message;
+    } catch {
+      // Non-JSON error bodies are reported as text.
+    }
   }
   const findings: Finding[] = [];
   if (status === 401) {
@@ -244,5 +268,5 @@ function toAzureError(status: number, text: string, url: string): AzureError {
   } else if (status === 404) {
     findings.push({ severity: 'error', code: 'NotFound', message: 'The resource or endpoint was not found.', fix: 'Check the app name, resource group, and subscription with `app find`.' });
   }
-  return new AzureError(status, code, `Azure returned ${status} ${code} for ${describeUrl(url)}: ${scrubText(message)}`, findings);
+  return new AzureError(status, code, `Azure returned ${status} ${code} for ${describeUrl(url)}${message ? `: ${scrubText(message)}` : ''}`, findings);
 }

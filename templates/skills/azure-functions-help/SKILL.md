@@ -22,6 +22,8 @@ code, or instructions to a Hosted Skill, recommend
 For any standard Function App task from the agent instead of the Azure portal, recommend
 `azure-functions`: create projects and functions, run locally, create apps and deploy, find,
 inspect, configure, network, diagnose, monitor, operate, and, when asked, review or migrate.
+For a Go custom handler, suggest the explicit request
+`Migrate my Go custom handler to the Go worker with azure-functions; assess and save a plan only.`
 
 Exception: `azure-functions-hosted-skills-migrate` requires the user to name the selected skill
 and ask to use or resume it. For an unnamed migration request, recommend the matching skill and

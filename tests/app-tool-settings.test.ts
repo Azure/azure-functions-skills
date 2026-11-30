@@ -17,15 +17,15 @@ function puts(calls: Call[], fragment: string): Call[] {
 }
 
 describe('settings set', () => {
-  it('returns an R1 plan for a new setting without writing anything', async () => {
+  it('returns an R1 plan with only change metadata for a new setting without writing', async () => {
     const calls: Call[] = [];
     const fetch = fakeFetch([...siteRoutes(), on('POST', '/config/appsettings/list', { properties: EXISTING })], calls);
     const result = await runCli(['settings', 'set', '--app', APP_ID, '--name', 'FEATURE_X', '--value', 'on'], deps(fetch));
     expect(result.exitCode).toBe(EXIT.approval);
     expect(calls.filter(call => call.method === 'PUT')).toHaveLength(0);
-    const data = envelope(result.output).data as { risk: string; changes: { name: string; action: string; value: string }[] };
+    const data = envelope(result.output).data as { risk: string; changes: unknown[] };
     expect(data.risk).toBe('R1');
-    expect(data.changes).toEqual([{ name: 'FEATURE_X', action: 'add', value: 'on' }]);
+    expect(data.changes).toEqual([{ name: 'FEATURE_X', action: 'add' }]);
     expect(JSON.stringify(result.output)).not.toContain('TOPSECRET');
   });
 
@@ -50,6 +50,18 @@ describe('settings set', () => {
     expect(result.exitCode).toBe(EXIT.approval);
     expect((envelope(result.output).data as { risk: string }).risk).toBe('R2');
     expect(JSON.stringify(result.output)).not.toContain('NEWSECRET');
+  });
+
+  it('does not echo values in a settings write error', async () => {
+    const value = 'opaque-setting-fixture';
+    const fetch = fakeFetch([
+      ...siteRoutes(),
+      on('POST', '/config/appsettings/list', { properties: EXISTING }),
+      on('PUT', '/config/appsettings', { error: { code: 'BadRequest', message: `Invalid value ${value}` } }, 400),
+    ]);
+    const result = await runCli(['settings', 'set', '--app', APP_ID, '--name', 'MODE', '--value', value, '--approve'], deps(fetch));
+    expect(result.exitCode).toBe(EXIT.azure);
+    expect(JSON.stringify(result.output)).not.toContain(value);
   });
 
   it('does nothing when the value is already set', async () => {
@@ -175,16 +187,24 @@ describe('settings delete', () => {
 });
 
 describe('settings list', () => {
-  it('marks slot (sticky) settings', async () => {
+  it.each([false, true])('lists only setting and connection string metadata (lean: %s)', async lean => {
+    const ref = '@Microsoft.KeyVault(SecretUri=https://kv.vault.azure.net/secrets/a/)';
+    const opaque = 'opaque-setting-fixture';
+    const connection = 'opaque-connection-fixture';
     const fetch = fakeFetch([
-      on('POST', '/config/appsettings/list', { properties: { MODE: 'blue', OTHER: 'x' } }),
-      on('POST', '/config/connectionstrings/list', { properties: {} }),
+      on('POST', '/config/appsettings/list', { properties: { MODE: opaque, REF: ref } }),
+      on('POST', '/config/connectionstrings/list', { properties: { DB: { type: 'Custom', value: connection } } }),
       on('GET', '/config/slotConfigNames', { properties: { appSettingNames: ['MODE'] } }),
+      on('GET', '/config/configreferences/appsettings', { value: [{ name: 'func-demo/REF', properties: { status: 'AccessToKeyVaultDenied', details: `Could not resolve ${ref}` } }] }),
     ]);
-    const result = await runCli(['settings', 'list', '--app', APP_ID], deps(fetch));
+    const result = await runCli(['settings', 'list', '--app', APP_ID, ...(lean ? ['--lean'] : [])], deps(fetch));
     expect(result.exitCode).toBe(EXIT.ok);
-    const data = envelope(result.output).data as { appSettings: { name: string; sticky?: boolean }[] };
-    expect(data.appSettings.find(item => item.name === 'MODE')?.sticky).toBe(true);
-    expect(data.appSettings.find(item => item.name === 'OTHER')?.sticky).toBeUndefined();
+    const data = lean ? result.output : envelope(result.output).data;
+    for (const value of [opaque, connection, ref]) expect(JSON.stringify(result.output)).not.toContain(value);
+    expect(data).toEqual({
+      appSettings: [{ name: 'MODE', source: 'plain', sticky: true }, { name: 'REF', source: 'keyVaultReference' }],
+      connectionStrings: [{ name: 'DB', type: 'Custom' }],
+      keyVaultReferences: [{ name: 'REF', status: 'AccessToKeyVaultDenied' }],
+    });
   });
 });

@@ -93,7 +93,7 @@ is not sufficient: keep the baseline unchanged and pause completion while any re
 behavior is blocked. Do not mix legacy metadata indexing with Go worker registrations.
 
 Under `Values` in `local.settings.json`, preserve unrelated settings and set
-`FUNCTIONS_WORKER_RUNTIME` to `native` and `FUNCTIONS_CLI_NATIVE_LANGUAGE` to `go`.
+`FUNCTIONS_WORKER_RUNTIME` to `native`. Core Tools detects Go from `go.mod`.
 
 Keep this file ignored and outside the package. Preserve `AzureWebJobsStorage` and
 connection setting names; never commit secrets. Remove a custom-handler port setting

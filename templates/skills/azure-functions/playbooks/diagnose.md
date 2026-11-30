@@ -12,12 +12,13 @@ the Learn troubleshooting section it returns. Do not guess causes from memory.
 
 1. Resolve the target: `app inspect --app <app>`. Read its `findings` first.
 2. `host status --app <app>`: is the host running, and does it report errors? `health --app <app>`
-   rules out a platform incident; `metrics --app <app> --since <window>` shows when 5xx or
-   executions changed.
+   reports detected resource impact. `Available` does not exclude undetected issues. Check
+   Azure Service Health for subscription-relevant incidents. Use `metrics` for changes in 5xx or executions.
 3. `logs query --app <app> --preset errors --since 1h` (then `exceptions` or `failures`).
 4. `changes --app <app> --since 24h` and `deployments list --app <app>`: what changed before
    the problem started?
-5. Reproduce if useful: `logs tail --app <app> --seconds 30 --invoke <function>`.
+5. If reproduction is needed, finish the reads and get separate approval through the operate
+   playbook. `logs tail --invoke` runs real code and attempts to enable Windows file logging.
 6. Missing functions after deployment: check the deployment, then sync triggers once (operate).
 7. Connectivity errors (storage, Key Vault, Service Bus, private endpoints): switch to the
    network playbook and follow `networking/diagnose-connectivity-r0`.
@@ -29,7 +30,9 @@ the Learn troubleshooting section it returns. Do not guess causes from memory.
 - Do not change anything while diagnosing. Propose the fix, name its tier, and switch to the
   matching playbook after the user agrees.
 - Restart at most once. Repeated restarts hide the cause.
-- Application Insights can lag a few minutes. If logs are empty, say so and use `logs tail`.
+- If queries are empty, report the gap. On eligible plans, `logs tail` without `--invoke` can
+  read existing logs without changing the app. Use Application Insights Live Metrics when
+  configured, or native streams for direct Container Apps.
 
 ## Done when
 

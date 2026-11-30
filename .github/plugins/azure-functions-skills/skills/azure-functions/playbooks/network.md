@@ -29,8 +29,8 @@ Run `docs search <feature> --plan <plan>` first (for example `vnet integration s
 - Restricting inbound access or disabling public access can block callers, including the
   deployment pipeline. State who loses access before approval (R2).
 - Private endpoints add cost. Say so before approval.
-- Do not change storage account networking without checking that the app can still reach its
-  `AzureWebJobsStorage` account.
+- Before changing storage networking, check host storage (connection string, account name, or
+  service URI settings) and the separate deployment storage on Flex.
 
 ## Done when
 

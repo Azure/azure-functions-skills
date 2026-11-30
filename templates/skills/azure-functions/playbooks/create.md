@@ -37,9 +37,10 @@ and version (Python v2 decorators, Node.js v4 `app.*`, .NET isolated worker, Go 
      `func new --template "<name>" --name <fn>` also works.
    - Delete the staged folder when the user is done with it.
 5. **Run it locally.** `local verify --dir <folder>` installs dependencies, starts `func` on a
-   free port, lists indexed functions, calls one HTTP function, and stops the host. Add
+   free port, lists indexed functions, calls one eligible HTTP function if available, and stops the host.
+   Check `data.invocation` and `NoHttpCall` to see whether it made a call. Add
    `--start-azurite` for storage triggers (exit 6 `AzuriteNotRunning`), `--invoke <fn>` to pick
-   the function. On failure read `data.hostOutput` and fix the first error. Java (exit 3):
+   an HTTP function. On failure read `data.hostOutput` and fix the first error. Java (exit 3):
    `mvn clean package` then `mvn azure-functions:run`. To keep the host running for the user,
    run `func start` yourself.
 6. **Next.** Deploy with [deploy.md](deploy.md).
@@ -52,15 +53,15 @@ and version (Python v2 decorators, Node.js v4 `app.*`, .NET isolated worker, Go 
   only when the user explicitly requests migration.
 - **Existing Go worker app.** Merge only the needed template code, dependencies, and
   settings, or add an `app.*` registration using the selected worker release's APIs. Add the
-  extension's blank import for an extension trigger. Do not create `function.json` or run
+  blank import for an SDK-type factory that requires it, such as Go Blob. Do not create `function.json` or run
   `func new`, `func init`, or `go mod init`.
 - **New Go app.** Use a Go worker template. If no suitable template can be retrieved, use
   `func init <project-name> --worker-runtime go` in an approved empty directory and register
   the requested trigger with the documented API. Do not substitute another trigger or
   language. Template infrastructure is not evidence that resources exist or permission to
   deploy.
-- For the worker, set `FUNCTIONS_WORKER_RUNTIME=native` and `FUNCTIONS_CLI_NATIVE_LANGUAGE=go`
-  locally. Pin a published compatible worker release; `v1.0.0` was the first GA release.
+- For the worker, set `FUNCTIONS_WORKER_RUNTIME=native` locally. Core Tools detects Go from `go.mod`.
+  Pin a published compatible worker release; `v1.0.0` was the first GA release.
   The core worker requires Go 1.24+. Check each extension module's `go.mod` for higher
   minimums, such as Go 1.25. Run `env check --plan <p>` for the target's Core Tools minimum.
 - `func start` builds for the local OS before starting the host. A compile error appears

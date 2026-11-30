@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
-// lib/tools/app/main.js
+// src/tools/app/main.ts
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-// lib/tools/app/auth.js
+// src/tools/app/auth.ts
 import { execFile } from "node:child_process";
 
-// lib/tools/app/output.js
+// src/tools/app/output.ts
 var EXIT = {
   ok: 0,
   failed: 1,
@@ -27,14 +27,14 @@ var STATUS_BY_EXIT = {
   6: "precheck_failed"
 };
 var ToolError = class extends Error {
-  exitCode;
-  options;
   constructor(exitCode, message, options = {}) {
     super(message);
     this.exitCode = exitCode;
     this.options = options;
     this.name = "ToolError";
   }
+  exitCode;
+  options;
 };
 function successEnvelope(command, result3) {
   return {
@@ -61,7 +61,7 @@ function errorEnvelope(command, exitCode, message, options = {}) {
   };
 }
 
-// lib/tools/app/auth.js
+// src/tools/app/auth.ts
 var runCommand = (command, args) => new Promise((resolve7) => {
   execFile(command, [...args], { shell: process.platform === "win32", windowsHide: true, maxBuffer: 1024 * 1024, timeout: 6e4 }, (error, stdout, stderr) => {
     resolve7({ ok: !error, stdout: String(stdout), stderr: String(stderr) });
@@ -82,12 +82,10 @@ function createTokenProvider(run = runCommand) {
 async function acquire(run, resource) {
   const az = await run("az", ["account", "get-access-token", "--resource", resource, "--output", "json"]);
   const fromAz = az.ok ? readToken(az.stdout, "accessToken") : void 0;
-  if (fromAz)
-    return fromAz;
+  if (fromAz) return fromAz;
   const azd2 = await run("azd", ["auth", "token", "--scope", `${resource}/.default`, "--output", "json"]);
   const fromAzd = azd2.ok ? readToken(azd2.stdout, "token") : void 0;
-  if (fromAzd)
-    return fromAzd;
+  if (fromAzd) return fromAzd;
   throw new ToolError(EXIT.precheck, "Could not get an Azure access token from `az` or `azd`.", {
     findings: [{ severity: "error", code: "NotSignedIn", message: "Neither the Azure CLI nor the Azure Developer CLI returned a token.", fix: "Run `az login` (or `azd auth login`), then retry." }]
   });
@@ -101,7 +99,7 @@ function readToken(stdout, field) {
   }
 }
 
-// lib/tools/app/args.js
+// src/tools/app/args.ts
 function parseArgs(argv, booleanFlags = /* @__PURE__ */ new Set()) {
   const positionals = [];
   const flags = /* @__PURE__ */ new Map();
@@ -122,8 +120,7 @@ function parseArgs(argv, booleanFlags = /* @__PURE__ */ new Set()) {
     }
     const eq = arg.indexOf("=");
     const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
-    if (!name)
-      throw new ToolError(EXIT.usage, `Invalid flag "${arg}".`);
+    if (!name) throw new ToolError(EXIT.usage, `Invalid flag "${arg}".`);
     if (eq !== -1) {
       add(name, arg.slice(eq + 1));
     } else if (booleanFlags.has(name) || i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
@@ -136,21 +133,17 @@ function parseArgs(argv, booleanFlags = /* @__PURE__ */ new Set()) {
 }
 function stringFlag(args, name) {
   const value = args.flags.get(name);
-  if (value === void 0)
-    return void 0;
-  if (value === true)
-    throw new ToolError(EXIT.usage, `Flag --${name} requires a value.`);
+  if (value === void 0) return void 0;
+  if (value === true) throw new ToolError(EXIT.usage, `Flag --${name} requires a value.`);
   return value;
 }
 function listFlag(args, name) {
-  if (args.flags.get(name) === true)
-    throw new ToolError(EXIT.usage, `Flag --${name} requires a value.`);
+  if (args.flags.get(name) === true) throw new ToolError(EXIT.usage, `Flag --${name} requires a value.`);
   return args.lists.get(name) ?? [];
 }
 function requireFlag(args, name, hint) {
   const value = stringFlag(args, name);
-  if (!value)
-    throw new ToolError(EXIT.usage, `Missing --${name}. ${hint}`);
+  if (!value) throw new ToolError(EXIT.usage, `Missing --${name}. ${hint}`);
   return value;
 }
 function boolFlag(args, name) {
@@ -158,8 +151,7 @@ function boolFlag(args, name) {
 }
 function intFlag(args, name, fallback, max) {
   const raw = stringFlag(args, name);
-  if (raw === void 0)
-    return fallback;
+  if (raw === void 0) return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value < 1 || value > max) {
     throw new ToolError(EXIT.usage, `--${name} must be an integer between 1 and ${max}.`);
@@ -170,18 +162,16 @@ var DURATION = /^(\d+)(m|h|d)$/;
 function durationFlag(args, name, fallback) {
   const raw = stringFlag(args, name) ?? fallback;
   const match = DURATION.exec(raw);
-  if (!match)
-    throw new ToolError(EXIT.usage, `--${name} must look like 30m, 6h, or 7d.`);
+  if (!match) throw new ToolError(EXIT.usage, `--${name} must look like 30m, 6h, or 7d.`);
   const amount = Number(match[1]);
   const unit = match[2];
   const ms = amount * (unit === "m" ? 6e4 : unit === "h" ? 36e5 : 864e5);
-  if (ms < 6e4 || ms > 90 * 864e5)
-    throw new ToolError(EXIT.usage, `--${name} must be between 1m and 90d.`);
+  if (ms < 6e4 || ms > 90 * 864e5) throw new ToolError(EXIT.usage, `--${name} must be between 1m and 90d.`);
   const iso = unit === "d" ? `P${amount}D` : `PT${amount}${unit.toUpperCase()}`;
   return { iso, ms };
 }
 
-// lib/tools/app/redact.js
+// src/tools/app/redact.ts
 var SECRET_NAME = /(KEY|SECRET|PASSWORD|PWD|TOKEN|CONNECTION|SAS)|Storage$/i;
 var SECRET_VALUE = /(AccountKey=|SharedAccessKey=|SharedAccessSignature|[?&]sig=|Password=|Pwd=|InstrumentationKey=|ClientSecret=)/i;
 var KEY_VAULT_REF = /^@Microsoft\.KeyVault\(/i;
@@ -190,10 +180,8 @@ function isKeyVaultReference(value) {
   return KEY_VAULT_REF.test(value.trim());
 }
 function redactValue(name, value) {
-  if (isKeyVaultReference(value))
-    return { name, value, source: "keyVaultReference" };
-  if (SECRET_NAME.test(name) || SECRET_VALUE.test(value))
-    return { name, value: REDACTED, source: "redacted" };
+  if (isKeyVaultReference(value)) return { name, value, source: "keyVaultReference" };
+  if (SECRET_NAME.test(name) || SECRET_VALUE.test(value)) return { name, value: REDACTED, source: "redacted" };
   return { name, value, source: "plain" };
 }
 function redactSettings(settings) {
@@ -206,40 +194,36 @@ function isKeyListingPath(path) {
   return KEY_LISTING_PATH.test(path);
 }
 function namesOnly(value) {
-  if (Array.isArray(value))
-    return value.map(namesOnly);
-  if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, namesOnly(inner)]));
+  if (Array.isArray(value)) return value.map(namesOnly);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, namesOnly(inner)]));
   return typeof value === "string" && value ? REDACTED : value;
 }
 function redactFields(value) {
-  if (Array.isArray(value))
-    return value.map(redactFields);
+  if (Array.isArray(value)) return value.map(redactFields);
   if (value && typeof value === "object") {
     const record = value;
     const pairName = typeof record.name === "string" && typeof record.value === "string" ? record.name : void 0;
-    return Object.fromEntries(Object.entries(record).map(([key, inner]) => {
-      if (pairName !== void 0 && key === "value")
-        return [key, redactValue(pairName, inner).value];
-      if (typeof inner === "string" && inner && SECRET_FIELD.test(key))
-        return [key, isKeyVaultReference(inner) ? inner : REDACTED];
-      return [key, redactFields(inner)];
-    }));
+    return Object.fromEntries(
+      Object.entries(record).map(([key, inner]) => {
+        if (pairName !== void 0 && key === "value") return [key, redactValue(pairName, inner).value];
+        if (typeof inner === "string" && inner && SECRET_FIELD.test(key)) return [key, isKeyVaultReference(inner) ? inner : REDACTED];
+        return [key, redactFields(inner)];
+      })
+    );
   }
   return typeof value === "string" ? scrubText(value) : value;
 }
 function redactResponse(path, body) {
-  if (isKeyListingPath(path))
-    return namesOnly(body);
+  if (isKeyListingPath(path)) return namesOnly(body);
   if (SETTINGS_PATH.test(path) && body && typeof body === "object" && "properties" in body) {
     const properties = body.properties;
-    const redacted = Object.fromEntries(Object.entries(properties ?? {}).map(([name, inner]) => {
-      if (typeof inner === "string")
-        return [name, redactValue(name, inner).value];
-      if (inner && typeof inner === "object" && "value" in inner)
-        return [name, { ...inner, value: REDACTED }];
-      return [name, inner];
-    }));
+    const redacted = Object.fromEntries(
+      Object.entries(properties ?? {}).map(([name, inner]) => {
+        if (typeof inner === "string") return [name, redactValue(name, inner).value];
+        if (inner && typeof inner === "object" && "value" in inner) return [name, { ...inner, value: REDACTED }];
+        return [name, inner];
+      })
+    );
     return { ...body, properties: redacted };
   }
   return redactFields(body);
@@ -248,7 +232,7 @@ function scrubText(text) {
   return text.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/g, "Bearer <redacted>").replace(/(AccountKey|SharedAccessKey|Password|Pwd|ClientSecret)=([^;"'\s]+)/gi, "$1=<redacted>").replace(/([?&]sig=)[^&"'\s]+/gi, "$1<redacted>");
 }
 
-// lib/tools/app/azure.js
+// src/tools/app/azure.ts
 var ARM_ENDPOINT = "https://management.azure.com";
 var ARM_RESOURCE = "https://management.azure.com";
 var LOGS_ENDPOINT = "https://api.loganalytics.io";
@@ -256,19 +240,19 @@ var LOGS_RESOURCE = "https://api.loganalytics.io";
 var SCM_RESOURCE = "https://appservice.azure.com";
 var MAX_RETRIES = 3;
 var AzureError = class extends ToolError {
-  httpStatus;
-  azureCode;
   constructor(httpStatus, azureCode, message, findings = []) {
     super(EXIT.azure, message, { findings, data: { httpStatus, code: azureCode } });
     this.httpStatus = httpStatus;
     this.azureCode = azureCode;
   }
+  httpStatus;
+  azureCode;
 };
 var AzureClient = class {
-  deps;
   constructor(deps) {
     this.deps = deps;
   }
+  deps;
   arm(method, path, apiVersion, options = {}) {
     const separator = path.includes("?") ? "&" : "?";
     const url = `${ARM_ENDPOINT}${path}${separator}api-version=${encodeURIComponent(apiVersion)}`;
@@ -283,8 +267,7 @@ var AzureClient = class {
     const token = await this.deps.getToken(resource);
     const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", ...options.headers };
     const body = options.rawBody ?? (options.body === void 0 ? void 0 : JSON.stringify(options.body));
-    if (body !== void 0 && options.rawBody === void 0)
-      headers["Content-Type"] = "application/json";
+    if (body !== void 0 && options.rawBody === void 0) headers["Content-Type"] = "application/json";
     for (let attempt = 0; ; attempt++) {
       let response;
       try {
@@ -294,7 +277,8 @@ var AzureClient = class {
           await this.deps.sleep(backoff(attempt));
           continue;
         }
-        throw new AzureError(0, "NetworkError", `Request to ${describeUrl(url)} failed: ${scrubText(String(error))}`);
+        const detail = options.omitErrorDetails ? "" : `: ${scrubText(String(error))}`;
+        throw new AzureError(0, "NetworkError", `Request to ${describeUrl(url)} failed${detail}`);
       }
       const text = await response.text();
       if (response.status >= 200 && response.status < 300) {
@@ -304,7 +288,7 @@ var AzureClient = class {
         await this.deps.sleep(retryAfter(response) ?? backoff(attempt));
         continue;
       }
-      throw toAzureError(response.status, text, url);
+      throw toAzureError(response.status, options.omitErrorDetails ? void 0 : text, url);
     }
   }
   /**
@@ -320,12 +304,10 @@ var AzureClient = class {
     } catch (error) {
       throw new AzureError(0, "NetworkError", `Request to ${describeUrl(url)} failed: ${scrubText(String(error))}`);
     }
-    if (response.status < 200 || response.status >= 300)
-      throw toAzureError(response.status, await response.text(), url);
+    if (response.status < 200 || response.status >= 300) throw toAzureError(response.status, await response.text(), url);
     onOpen?.();
     const reader = response.body?.getReader();
-    if (!reader)
-      return { text: await response.text(), ended: "closed" };
+    if (!reader) return { text: await response.text(), ended: "closed" };
     const decoder = new TextDecoder();
     const timeout = this.deps.sleep(durationMs).then(() => "timeout");
     let text = "";
@@ -337,8 +319,7 @@ var AzureClient = class {
           ended = "timeout";
           break;
         }
-        if (next.done)
-          break;
+        if (next.done) break;
         text += decoder.decode(next.value, { stream: true });
         if (text.length >= maxChars) {
           ended = "limit";
@@ -352,29 +333,33 @@ var AzureClient = class {
     return { text, ended };
   }
   /**
-   * Follows an accepted long-running operation through `Azure-AsyncOperation` or `Location` until it
-   * finishes or `timeoutMs` of waiting has passed. Polls are reads, so they are retried; the write never is.
+   * Checks a write for completion, following Azure-AsyncOperation, Location, or ARM provisioningState.
+   * resourceUrl is the original resource URL for PUT/PATCH when a provisioning state is the only signal.
    */
-  async poll(accepted, resource, timeoutMs) {
-    const asyncUrl = accepted.headers["azure-asyncoperation"];
-    const pollUrl = asyncUrl ?? accepted.headers.location;
-    if (!pollUrl)
+  async poll(accepted, resource, timeoutMs, resourceUrl) {
+    const acceptedStatus = accepted.status === 201 || accepted.status === 202;
+    const asyncUrl = acceptedStatus ? accepted.headers["azure-asyncoperation"] : void 0;
+    const location = acceptedStatus ? accepted.headers.location : void 0;
+    const readState = (body) => resource === ARM_RESOURCE ? provisioningState(body) : void 0;
+    const state = readState(accepted.body);
+    const hasPendingState = state !== void 0 && !TERMINAL.has(state);
+    const pollUrl = asyncUrl ?? location ?? (hasPendingState ? resourceUrl : void 0);
+    if (!pollUrl) {
+      if (state && TERMINAL.has(state)) return { done: true, status: state, body: accepted.body };
+      if (accepted.status === 202 || hasPendingState) return { done: false, status: "InProgress" };
       return { done: true, status: "Succeeded", body: accepted.body };
+    }
     let waitMs = retryAfterMs(accepted.headers["retry-after"]) ?? DEFAULT_POLL_MS;
     let waited = 0;
     for (; ; ) {
-      if (waited + waitMs > timeoutMs)
-        return { done: false, status: "InProgress", pollUrl };
+      if (waited + waitMs > timeoutMs) return { done: false, status: "InProgress", pollUrl };
       await this.deps.sleep(waitMs);
       waited += waitMs;
       const response = await this.send("GET", pollUrl, resource, { idempotent: true });
       waitMs = retryAfterMs(response.headers["retry-after"]) ?? DEFAULT_POLL_MS;
-      if (asyncUrl) {
-        const operation = response.body;
-        const status = operation?.status ?? "Unknown";
-        if (TERMINAL.has(status))
-          return { done: true, status, body: operation, pollUrl };
-      } else if (response.status !== 202) {
+      const status = asyncUrl ? operationStatus(response.body) : readState(response.body) ?? (location && resource === ARM_RESOURCE ? operationStatus(response.body) : void 0);
+      if (status && TERMINAL.has(status)) return { done: true, status, body: response.body, pollUrl };
+      if (location && !asyncUrl && !status && response.status !== 202) {
         return { done: true, status: "Succeeded", body: response.body, pollUrl };
       }
     }
@@ -383,18 +368,25 @@ var AzureClient = class {
 var DEFAULT_POLL_MS = 5e3;
 var TERMINAL = /* @__PURE__ */ new Set(["Succeeded", "Failed", "Canceled", "Cancelled"]);
 var POLL_HEADERS = ["azure-asyncoperation", "location", "retry-after"];
+function provisioningState(body) {
+  const resource = body;
+  const state = resource?.properties?.provisioningState;
+  return typeof state === "string" && state ? state : void 0;
+}
+function operationStatus(body) {
+  const status = body?.status;
+  return typeof status === "string" && status ? status : void 0;
+}
 function pickHeaders(response) {
   const headers = {};
   for (const name of POLL_HEADERS) {
     const value = response.headers.get(name);
-    if (value)
-      headers[name] = value;
+    if (value) headers[name] = value;
   }
   return headers;
 }
 function parseBody(text) {
-  if (!text)
-    return void 0;
+  if (!text) return void 0;
   try {
     return JSON.parse(text);
   } catch {
@@ -402,8 +394,7 @@ function parseBody(text) {
   }
 }
 function retryAfterMs(raw) {
-  if (!raw)
-    return void 0;
+  if (!raw) return void 0;
   const seconds = Number(raw);
   return Number.isFinite(seconds) ? Math.min(Math.max(seconds, 1), 30) * 1e3 : void 0;
 }
@@ -419,12 +410,14 @@ function describeUrl(url) {
 }
 function toAzureError(status, text, url) {
   let code = `Http${status}`;
-  let message = text.slice(0, 500);
-  try {
-    const parsed = JSON.parse(text);
-    code = parsed.error?.code ?? parsed.Code ?? code;
-    message = parsed.error?.message ?? parsed.Message ?? message;
-  } catch {
+  let message = text?.slice(0, 500);
+  if (text) {
+    try {
+      const parsed = JSON.parse(text);
+      code = parsed.error?.code ?? parsed.Code ?? code;
+      message = parsed.error?.message ?? parsed.Message ?? message;
+    } catch {
+    }
   }
   const findings = [];
   if (status === 401) {
@@ -434,22 +427,18 @@ function toAzureError(status, text, url) {
   } else if (status === 404) {
     findings.push({ severity: "error", code: "NotFound", message: "The resource or endpoint was not found.", fix: "Check the app name, resource group, and subscription with `app find`." });
   }
-  return new AzureError(status, code, `Azure returned ${status} ${code} for ${describeUrl(url)}: ${scrubText(message)}`, findings);
+  return new AzureError(status, code, `Azure returned ${status} ${code} for ${describeUrl(url)}${message ? `: ${scrubText(message)}` : ""}`, findings);
 }
 
-// lib/tools/app/commands/check.js
+// src/tools/app/commands/check.ts
 import { resolve } from "node:path";
 
-// lib/tools/app/inspect.js
+// src/tools/app/inspect.ts
 function detectPlan(site, plan) {
-  if (site.properties.managedEnvironmentId)
-    return "ContainerApps";
-  if (site.properties.functionAppConfig || plan?.sku?.name === "FC1" || plan?.sku?.tier === "FlexConsumption")
-    return "FlexConsumption";
-  if (plan?.sku?.tier === "Dynamic" || plan?.sku?.name === "Y1")
-    return "Consumption";
-  if (plan?.sku?.tier === "ElasticPremium")
-    return "Premium";
+  if (site.properties.managedEnvironmentId) return "ContainerApps";
+  if (site.properties.functionAppConfig || plan?.sku?.name === "FC1" || plan?.sku?.tier === "FlexConsumption") return "FlexConsumption";
+  if (plan?.sku?.tier === "Dynamic" || plan?.sku?.name === "Y1") return "Consumption";
+  if (plan?.sku?.tier === "ElasticPremium") return "Premium";
   return "Dedicated";
 }
 function scmHost(site) {
@@ -457,27 +446,21 @@ function scmHost(site) {
 }
 function runtimeOf(site, config, settings) {
   const flex = site.properties.functionAppConfig?.runtime;
-  if (flex?.name)
-    return { stack: flex.name, version: flex.version };
+  if (flex?.name) return { stack: flex.name, version: flex.version };
   const fx = config.properties.linuxFxVersion;
   if (fx && fx.includes("|")) {
     const [stack2, version] = fx.split("|");
     return { stack: stack2.toLowerCase(), version };
   }
   const stack = settings.FUNCTIONS_WORKER_RUNTIME;
-  if (stack === "powershell")
-    return { stack, version: config.properties.powerShellVersion };
-  if (stack === "node")
-    return { stack, version: settings.WEBSITE_NODE_DEFAULT_VERSION };
-  if (stack === "java")
-    return { stack, version: config.properties.javaVersion ?? void 0 };
+  if (stack === "powershell") return { stack, version: config.properties.powerShellVersion };
+  if (stack === "node") return { stack, version: settings.WEBSITE_NODE_DEFAULT_VERSION };
+  if (stack === "java") return { stack, version: config.properties.javaVersion ?? void 0 };
   return { stack, version: stack?.startsWith("dotnet") ? config.properties.netFrameworkVersion : void 0 };
 }
 function storageMode(settings) {
-  if (settings.AzureWebJobsStorage__accountName || settings.AzureWebJobsStorage__blobServiceUri)
-    return "identity";
-  if (settings.AzureWebJobsStorage)
-    return "connectionString";
+  if (settings.AzureWebJobsStorage__accountName || settings.AzureWebJobsStorage__blobServiceUri) return "identity";
+  if (settings.AzureWebJobsStorage) return "connectionString";
   return "missing";
 }
 function summarizeApp(site, config, plan, settings) {
@@ -488,27 +471,18 @@ function summarizeApp(site, config, plan, settings) {
   const findings = [];
   const p = site.properties;
   const c = config.properties;
-  if (p.state && p.state !== "Running")
-    findings.push({ severity: "warning", code: "AppNotRunning", message: `The app state is ${p.state}.`, fix: "Start the app if it should serve traffic." });
-  if (p.httpsOnly === false)
-    findings.push({ severity: "warning", code: "HttpsNotEnforced", message: "HTTPS Only is off.", fix: "Set httpsOnly to true (R1)." });
-  if (c.minTlsVersion && c.minTlsVersion < "1.2")
-    findings.push({ severity: "warning", code: "WeakTls", message: `Minimum TLS version is ${c.minTlsVersion}.`, fix: "Set minTlsVersion to 1.2 (R1)." });
-  if (c.ftpsState === "AllAllowed")
-    findings.push({ severity: "warning", code: "FtpAllowed", message: "Plain FTP is allowed.", fix: "Set ftpsState to Disabled or FtpsOnly (R1)." });
-  if (!appInsights)
-    findings.push({ severity: "warning", code: "NoAppInsights", message: "Application Insights is not configured, so `logs query` has no data.", fix: "Add APPLICATIONINSIGHTS_CONNECTION_STRING (R1)." });
-  if (storage === "missing")
-    findings.push({ severity: "error", code: "NoHostStorage", message: "AzureWebJobsStorage is not configured; the host cannot start.", fix: "Configure AzureWebJobsStorage or AzureWebJobsStorage__accountName with a managed identity." });
-  if (storage === "connectionString")
-    findings.push({ severity: "info", code: "StorageKeyAuth", message: "Host storage uses a connection string (shared key).", fix: "Prefer identity-based AzureWebJobsStorage__accountName with a managed identity." });
+  if (p.state && p.state !== "Running") findings.push({ severity: "warning", code: "AppNotRunning", message: `The app state is ${p.state}.`, fix: "Start the app if it should serve traffic." });
+  if (p.httpsOnly === false) findings.push({ severity: "warning", code: "HttpsNotEnforced", message: "HTTPS Only is off.", fix: "Set httpsOnly to true (R1)." });
+  if (c.minTlsVersion && c.minTlsVersion < "1.2") findings.push({ severity: "warning", code: "WeakTls", message: `Minimum TLS version is ${c.minTlsVersion}.`, fix: "Set minTlsVersion to 1.2 (R1)." });
+  if (c.ftpsState === "AllAllowed") findings.push({ severity: "warning", code: "FtpAllowed", message: "Plain FTP is allowed.", fix: "Set ftpsState to Disabled or FtpsOnly (R1)." });
+  if (!appInsights) findings.push({ severity: "warning", code: "NoAppInsights", message: "Application Insights is not configured, so `logs query` has no data.", fix: "Add APPLICATIONINSIGHTS_CONNECTION_STRING (R1)." });
+  if (storage === "missing") findings.push({ severity: "error", code: "NoHostStorage", message: "AzureWebJobsStorage is not configured; the host cannot start.", fix: "Configure AzureWebJobsStorage or AzureWebJobsStorage__accountName with a managed identity." });
+  if (storage === "connectionString") findings.push({ severity: "info", code: "StorageKeyAuth", message: "Host storage uses a connection string (shared key).", fix: "Prefer identity-based AzureWebJobsStorage__accountName with a managed identity." });
   const extension = settings.FUNCTIONS_EXTENSION_VERSION;
-  if (extension && /^~[123]$/.test(extension))
-    findings.push({ severity: "error", code: "UnsupportedHostVersion", message: `FUNCTIONS_EXTENSION_VERSION is ${extension}, which is out of support.`, fix: "Migrate to ~4." });
+  if (extension && /^~[123]$/.test(extension)) findings.push({ severity: "error", code: "UnsupportedHostVersion", message: `FUNCTIONS_EXTENSION_VERSION is ${extension}, which is out of support.`, fix: "Migrate to ~4." });
   if (hostingPlan === "FlexConsumption") {
     for (const name of ["FUNCTIONS_WORKER_RUNTIME", "FUNCTIONS_EXTENSION_VERSION", "WEBSITE_RUN_FROM_PACKAGE", "WEBSITE_CONTENTSHARE", "WEBSITE_CONTENTAZUREFILECONNECTIONSTRING"]) {
-      if (name in settings)
-        findings.push({ severity: "warning", code: "FlexUnsupportedSetting", message: `${name} is not used on Flex Consumption and can break deployments.`, fix: `Remove ${name} (R1).` });
+      if (name in settings) findings.push({ severity: "warning", code: "FlexUnsupportedSetting", message: `${name} is not used on Flex Consumption and can break deployments.`, fix: `Remove ${name} (R1).` });
     }
   }
   const identity = site.identity?.type && site.identity.type !== "None" ? {
@@ -543,11 +517,11 @@ function summarizeApp(site, config, plan, settings) {
   return { data, findings };
 }
 
-// lib/tools/app/lifecycle.js
+// src/tools/app/lifecycle.ts
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// lib/tools/app/target.js
+// src/tools/app/target.ts
 var WEB_API_VERSION = "2024-11-01";
 var RESOURCE_GRAPH_API_VERSION = "2022-10-01";
 var APP_ID = /^\/subscriptions\/([0-9a-f-]{36})\/resourceGroups\/([-\w.()]+)\/providers\/Microsoft\.Web\/sites\/([A-Za-z0-9-]+)(?:\/slots\/([A-Za-z0-9-]+))?$/i;
@@ -557,8 +531,7 @@ var RESOURCE_GROUP = /^[-\w.()]{1,90}$/;
 var SUBSCRIPTION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function parseAppId(id) {
   const match = APP_ID.exec(id.trim());
-  if (!match)
-    return void 0;
+  if (!match) return void 0;
   const siteId = `/subscriptions/${match[1]}/resourceGroups/${match[2]}/providers/Microsoft.Web/sites/${match[3]}`;
   return makeTarget(siteId, match[1], match[2], match[3], match[4]);
 }
@@ -576,13 +549,10 @@ function makeTarget(siteId, subscriptionId, resourceGroup, name, slot) {
   };
 }
 function withSlot(target, slot) {
-  if (slot === void 0)
-    return target;
-  if (!SLOT_NAME.test(slot))
-    throw new ToolError(EXIT.usage, `Invalid --slot "${slot}". Pass the slot name, for example --slot staging.`);
+  if (slot === void 0) return target;
+  if (!SLOT_NAME.test(slot)) throw new ToolError(EXIT.usage, `Invalid --slot "${slot}". Pass the slot name, for example --slot staging.`);
   const requested = slot.toLowerCase() === "production" ? void 0 : slot.toLowerCase();
-  if (target.slot && target.slot.toLowerCase() !== requested)
-    throw new ToolError(EXIT.usage, `--app points to slot ${target.slot} but --slot is ${slot}. Pass only one.`);
+  if (target.slot && target.slot.toLowerCase() !== requested) throw new ToolError(EXIT.usage, `--app points to slot ${target.slot} but --slot is ${slot}. Pass only one.`);
   return makeTarget(target.siteId, target.subscriptionId, target.resourceGroup, target.name, slot);
 }
 function validateScope(options) {
@@ -595,8 +565,7 @@ function validateScope(options) {
 }
 async function queryGraph(client, query2, subscription) {
   const body = { query: query2, options: { resultFormat: "objectArray", $top: 200 } };
-  if (subscription)
-    body.subscriptions = [subscription];
+  if (subscription) body.subscriptions = [subscription];
   const result3 = await client.arm("POST", "/providers/Microsoft.ResourceGraph/resources", RESOURCE_GRAPH_API_VERSION, { body, idempotent: true });
   return result3.data;
 }
@@ -605,16 +574,12 @@ async function resolveApp(client, options) {
 }
 async function resolveSite(client, options) {
   const fromId = parseAppId(options.app);
-  if (fromId)
-    return fromId;
-  if (options.app.startsWith("/"))
-    throw new ToolError(EXIT.usage, `--app is not a Microsoft.Web/sites resource ID: ${options.app}`);
-  if (!APP_NAME.test(options.app))
-    throw new ToolError(EXIT.usage, `Invalid app name "${options.app}". Use letters, digits, and hyphens, or pass the full resource ID.`);
+  if (fromId) return fromId;
+  if (options.app.startsWith("/")) throw new ToolError(EXIT.usage, `--app is not a Microsoft.Web/sites resource ID: ${options.app}`);
+  if (!APP_NAME.test(options.app)) throw new ToolError(EXIT.usage, `Invalid app name "${options.app}". Use letters, digits, and hyphens, or pass the full resource ID.`);
   validateScope(options);
   const filters = [`type =~ 'microsoft.web/sites'`, `name =~ '${options.app}'`];
-  if (options.resourceGroup)
-    filters.push(`resourceGroup =~ '${options.resourceGroup}'`);
+  if (options.resourceGroup) filters.push(`resourceGroup =~ '${options.resourceGroup}'`);
   const rows = await queryGraph(client, `resources | where ${filters.join(" and ")} | project id, name, resourceGroup, subscriptionId, kind`, options.subscription);
   if (rows.length === 0) {
     throw new ToolError(EXIT.usage, `No app named "${options.app}" was found in the subscriptions you can access.`, {
@@ -630,7 +595,7 @@ async function resolveSite(client, options) {
   return makeTarget(row.id, row.subscriptionId, row.resourceGroup, row.name, void 0);
 }
 
-// lib/tools/app/commands/common.js
+// src/tools/app/commands/common.ts
 var LRO_WAIT_MS = 3e5;
 var APP_HINT = "Pass the Function App name or resource ID, for example --app my-func.";
 function appTarget(client, args) {
@@ -642,8 +607,7 @@ function appTarget(client, args) {
   });
 }
 function requireApproval(args, command, plan, findings = []) {
-  if (boolFlag(args, "approve"))
-    return;
+  if (boolFlag(args, "approve")) return;
   throw new ToolError(EXIT.approval, `${plan.risk} change needs approval: ${plan.impact}`, {
     data: plan,
     findings,
@@ -670,8 +634,7 @@ async function waitFor(read, done, options) {
     await options.sleep(options.intervalMs);
     elapsedMs += options.intervalMs;
     value = await read();
-    if (value !== void 0 && done(value, elapsedMs))
-      return { value, done: true, elapsedMs };
+    if (value !== void 0 && done(value, elapsedMs)) return { value, done: true, elapsedMs };
   }
   return { value, done: false, elapsedMs };
 }
@@ -679,16 +642,14 @@ async function writeArm(context, step2, checkCommand, waitMs = LRO_WAIT_MS) {
   const url = `${ARM_ENDPOINT}${step2.url}`;
   try {
     const response = await context.client.send(step2.method, url, ARM_RESOURCE, { body: step2.body });
-    if (response.status === 201 || response.status === 202) {
-      const result3 = await context.client.poll(response, ARM_RESOURCE, waitMs);
-      if (!result3.done)
-        throw new ToolError(EXIT.failed, `${step2.action} is still running after ${waitMs / 1e3}s.`, { next: [`Run \`${checkCommand}\` later. Do not resend.`] });
-      if (result3.status !== "Succeeded")
-        throw new ToolError(EXIT.azure, `${step2.action} finished with status ${result3.status}.`, { data: result3.body });
+    const result3 = await context.client.poll(response, ARM_RESOURCE, waitMs, step2.method === "PUT" || step2.method === "PATCH" ? url : void 0);
+    if (!result3.done) {
+      const detail = result3.pollUrl ? `still running after ${waitMs / 1e3}s` : "not confirmed complete; Azure did not provide a polling endpoint";
+      throw new ToolError(EXIT.failed, `${step2.action} is ${detail}.`, { next: [`Run \`${checkCommand}\` later. Do not resend.`] });
     }
+    if (result3.status !== "Succeeded") throw new ToolError(EXIT.azure, `${step2.action} finished with status ${result3.status}.`, { data: result3.body });
   } catch (error) {
-    if (isOutcomeUnknown(error))
-      throw outcomeUnknown(error, step2.action, checkCommand);
+    if (isOutcomeUnknown(error)) throw outcomeUnknown(error, step2.action, checkCommand);
     throw error;
   }
 }
@@ -710,8 +671,7 @@ async function isGone(read) {
     await read();
     return false;
   } catch (error) {
-    if (error instanceof AzureError && error.httpStatus === 404)
-      return true;
+    if (error instanceof AzureError && error.httpStatus === 404) return true;
     throw error;
   }
 }
@@ -723,7 +683,7 @@ async function tryRead(read) {
   }
 }
 
-// lib/tools/app/lifecycle.js
+// src/tools/app/lifecycle.ts
 var FUNCTION_APP_STACKS_API_VERSION = "2023-12-01";
 var LANGUAGES = ["dotnet", "node", "python", "java", "powershell"];
 var LANGUAGE_WARNING_DAYS = 365;
@@ -754,9 +714,7 @@ function checkFinding(input) {
 var ORDER = { unsupported: 0, problem: 1, "eol-scheduled": 2, deprecated: 3, recommended: 4 };
 function sortFindings(findings) {
   const unique = /* @__PURE__ */ new Map();
-  for (const finding of findings)
-    if (!unique.has(finding.code))
-      unique.set(finding.code, finding);
+  for (const finding of findings) if (!unique.has(finding.code)) unique.set(finding.code, finding);
   return [...unique.values()].sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.code.localeCompare(b.code));
 }
 function today(now) {
@@ -766,65 +724,49 @@ function addDays(day, days) {
   return new Date(Date.parse(`${day}T00:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
 }
 function deadlineStatus(end, day, warningDays) {
-  if (!end)
-    return null;
-  if (end <= day)
-    return "unsupported";
-  if (warningDays !== void 0 && end > addDays(day, warningDays))
-    return null;
+  if (!end) return null;
+  if (end <= day) return "unsupported";
+  if (warningDays !== void 0 && end > addDays(day, warningDays)) return null;
   return "eol-scheduled";
 }
 function normalizeVersion(language, value) {
   const raw = String(value ?? "").split("|").pop()?.trim().replace(/^[v~]/i, "") ?? "";
-  if (!raw)
-    return null;
+  if (!raw) return null;
   if (language === "dotnet") {
-    if (/^net(coreapp)?\d/i.test(raw))
-      return raw.toLowerCase();
+    if (/^net(coreapp)?\d/i.test(raw)) return raw.toLowerCase();
     const [major, minor = "0"] = raw.split(".");
     const n = Number(major);
-    if (!Number.isInteger(n))
-      return null;
-    if (n >= 5)
-      return `net${n}.${minor}`;
+    if (!Number.isInteger(n)) return null;
+    if (n >= 5) return `net${n}.${minor}`;
     return n >= 2 && n < 4 ? `netcoreapp${n}.${minor}` : null;
   }
-  if (language === "node")
-    return /^\d+/.exec(raw)?.[0] ?? null;
-  if (language === "java")
-    return raw.startsWith("1.") ? raw.split(".")[1] ?? null : /^\d+/.exec(raw)?.[0] ?? null;
-  if (language === "python" || language === "powershell")
-    return /^\d+(\.\d+)?/.exec(raw)?.[0] ?? null;
+  if (language === "node") return /^\d+/.exec(raw)?.[0] ?? null;
+  if (language === "java") return raw.startsWith("1.") ? raw.split(".")[1] ?? null : /^\d+/.exec(raw)?.[0] ?? null;
+  if (language === "python" || language === "powershell") return /^\d+(\.\d+)?/.exec(raw)?.[0] ?? null;
   return null;
 }
 function parseFunctionAppStacks(body) {
   const stacks = body?.value;
-  if (!Array.isArray(stacks))
-    throw new TypeError("The functionAppStacks response has no value array.");
+  if (!Array.isArray(stacks)) throw new TypeError("The functionAppStacks response has no value array.");
   const versions = {};
   for (const stack of stacks) {
     const language = LANGUAGES.find((name) => name === String(stack.name ?? "").toLowerCase());
-    if (!language)
-      continue;
+    if (!language) continue;
     for (const major of stack.properties?.majorVersions ?? []) {
       for (const minor of major.minorVersions ?? []) {
         for (const settings of [minor.stackSettings?.linuxRuntimeSettings, minor.stackSettings?.windowsRuntimeSettings]) {
           const end = /^\d{4}-\d{2}-\d{2}/.exec(String(settings?.endOfLifeDate ?? ""))?.[0];
           const version = end ? normalizeVersion(language, settings?.runtimeVersion) : null;
-          if (!end || !version)
-            continue;
+          if (!end || !version) continue;
           const list = versions[language] ??= [];
           const existing = list.find((entry) => entry.version === version);
-          if (!existing)
-            list.push(settings?.isPreview ? { version, end, preview: true } : { version, end });
-          else if (existing.end && end < existing.end)
-            existing.end = end;
+          if (!existing) list.push(settings?.isPreview ? { version, end, preview: true } : { version, end });
+          else if (existing.end && end < existing.end) existing.end = end;
         }
       }
     }
   }
-  if (!Object.keys(versions).length)
-    throw new TypeError("The functionAppStacks response has no end-of-life dates.");
+  if (!Object.keys(versions).length) throw new TypeError("The functionAppStacks response has no end-of-life dates.");
   return versions;
 }
 function isDate(value) {
@@ -834,16 +776,12 @@ function isObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function validLifecycle(data) {
-  if (!isObject(data) || data.schemaVersion !== 1 || !isDate(data.checkedOn))
-    return false;
+  if (!isObject(data) || data.schemaVersion !== 1 || !isDate(data.checkedOn)) return false;
   const languages2 = data.languageVersions;
-  if (!isObject(languages2) || !isObject(languages2.versions))
-    return false;
+  if (!isObject(languages2) || !isObject(languages2.versions)) return false;
   for (const [language, list] of Object.entries(languages2.versions)) {
-    if (!LANGUAGES.includes(language) || !Array.isArray(list))
-      return false;
-    if (!list.every((item) => isObject(item) && typeof item.version === "string" && (item.end === null || isDate(item.end))))
-      return false;
+    if (!LANGUAGES.includes(language) || !Array.isArray(list)) return false;
+    if (!list.every((item) => isObject(item) && typeof item.version === "string" && (item.end === null || isDate(item.end)))) return false;
   }
   const models = data.programmingModels;
   const hosts = data.hostVersions;
@@ -851,8 +789,7 @@ function validLifecycle(data) {
   return isObject(models) && ["dotnet-in-process", "node-v3", "python-v1"].every((key) => isObject(models[key])) && isObject(hosts) && isObject(hosts["~3"]) && isObject(data.extensionBundles) && isObject(plans) && isObject(plans["linux-consumption"]);
 }
 function validRules(data) {
-  if (!isObject(data) || data.schemaVersion !== 1 || !isDate(data.checkedOn))
-    return false;
+  if (!isObject(data) || data.schemaVersion !== 1 || !isDate(data.checkedOn)) return false;
   return ["extensionBundle", "deprecatedSettings", "applicationInsights", "python", "pythonWorkerPackage", "go", "secretFiles", "deploymentMethod"].every((key) => isObject(data[key]));
 }
 function readSnapshot(referencesDir2, file) {
@@ -860,12 +797,10 @@ function readSnapshot(referencesDir2, file) {
 }
 async function fetchPublished(context, file) {
   const url = process.env[file === "lifecycle.json" ? "AZURE_FUNCTIONS_LIFECYCLE_URL" : "AZURE_FUNCTIONS_RULE_DATA_URL"] ?? `${PUBLISHED_BASE}/${file}`;
-  if (!url.startsWith("https://"))
-    return void 0;
+  if (!url.startsWith("https://")) return void 0;
   try {
     const response = await context.fetch(url, { method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15e3) });
-    if (response.status !== 200)
-      return void 0;
+    if (response.status !== 200) return void 0;
     const text = await response.text();
     return text.length > PUBLISHED_MAX_BYTES ? void 0 : JSON.parse(text);
   } catch {
@@ -873,20 +808,16 @@ async function fetchPublished(context, file) {
   }
 }
 function choose(snapshot, published, valid) {
-  if (published === void 0)
-    return { data: snapshot, state: "unavailable" };
-  if (!valid(published))
-    return { data: snapshot, state: "invalid" };
+  if (published === void 0) return { data: snapshot, state: "unavailable" };
+  if (!valid(published)) return { data: snapshot, state: "invalid" };
   return published.checkedOn > snapshot.checkedOn ? { data: published, state: "used" } : { data: snapshot, state: "older" };
 }
 function mergeLive(lifecycle, live) {
   const versions = {};
   for (const language of LANGUAGES) {
     const merged = new Map((lifecycle.languageVersions.versions[language] ?? []).map((entry) => [entry.version, { ...entry }]));
-    for (const entry of live[language] ?? [])
-      merged.set(entry.version, { ...entry });
-    if (merged.size)
-      versions[language] = [...merged.values()];
+    for (const entry of live[language] ?? []) merged.set(entry.version, { ...entry });
+    if (merged.size) versions[language] = [...merged.values()];
   }
   return { ...lifecycle, languageVersions: { ...lifecycle.languageVersions, versions } };
 }
@@ -928,8 +859,7 @@ var TITLES = {
 function languageFinding(loaded, language, version, day, evidence) {
   const entry = languageEntry(loaded.lifecycle, language, version);
   const status = deadlineStatus(entry?.end, day, LANGUAGE_WARNING_DAYS);
-  if (!entry || !status)
-    return void 0;
+  if (!entry || !status) return void 0;
   const title = TITLES[language](version);
   return checkFinding({
     code: `language.${language}.${version}`,
@@ -943,8 +873,7 @@ function languageFinding(loaded, language, version, day, evidence) {
 }
 function modelFinding(loaded, model, day, evidence) {
   const entry = loaded.lifecycle.programmingModels[model];
-  if (!entry)
-    return void 0;
+  if (!entry) return void 0;
   return checkFinding({
     code: `model.${model}`,
     status: deadlineStatus(entry.end, day) ?? "deprecated",
@@ -956,7 +885,7 @@ function modelFinding(loaded, model, day, evidence) {
   });
 }
 
-// lib/tools/app/checks/project.js
+// src/tools/app/checks/project.ts
 import { existsSync, lstatSync, readFileSync as readFileSync2, readdirSync, statSync } from "node:fs";
 import { dirname, join as join2, posix, relative, sep } from "node:path";
 var SKIP = /* @__PURE__ */ new Set([".git", "node_modules", "bin", "obj", ".venv", "venv", "__pycache__", ".azure", ".azure-functions", "dist", ".vs", ".vscode", "target"]);
@@ -979,17 +908,13 @@ var KNOWN_WORKERS = /^(?:dotnet|dotnet-isolated|java|python|node|powershell|nati
 function walk(root) {
   const files = [];
   const visit = (directory, depth) => {
-    if (depth > MAX_DEPTH || files.length >= MAX_FILES)
-      return;
+    if (depth > MAX_DEPTH || files.length >= MAX_FILES) return;
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (files.length >= MAX_FILES)
-        return;
-      if (entry.isSymbolicLink())
-        continue;
+      if (files.length >= MAX_FILES) return;
+      if (entry.isSymbolicLink()) continue;
       const full = join2(directory, entry.name);
       if (entry.isDirectory()) {
-        if (!SKIP.has(entry.name))
-          visit(full, depth + 1);
+        if (!SKIP.has(entry.name)) visit(full, depth + 1);
       } else if (entry.isFile()) {
         files.push(relative(root, full).split(sep).join("/"));
       }
@@ -1000,8 +925,7 @@ function walk(root) {
 }
 function readSmall(file) {
   try {
-    if (statSync(file).size > MAX_BYTES)
-      return null;
+    if (statSync(file).size > MAX_BYTES) return null;
     return readFileSync2(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   } catch {
     return null;
@@ -1025,8 +949,7 @@ function versionLess(actual, minimum) {
   const a = actual.split(".").map(Number);
   const b = minimum.split(".").map(Number);
   for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    if ((a[index] ?? 0) !== (b[index] ?? 0))
-      return (a[index] ?? 0) < (b[index] ?? 0);
+    if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) < (b[index] ?? 0);
   }
   return false;
 }
@@ -1034,11 +957,9 @@ function requirementNames(text) {
   const names = /* @__PURE__ */ new Map();
   text.split("\n").forEach((raw, index) => {
     const line = raw.replace(/#.*/, "").trim();
-    if (!line || line.startsWith("-"))
-      return;
+    if (!line || line.startsWith("-")) return;
     const name = /^([A-Za-z0-9][A-Za-z0-9._-]*)/.exec(line)?.[1];
-    if (name)
-      names.set(name.toLowerCase().replace(/[._]/g, "-"), index + 1);
+    if (name) names.set(name.toLowerCase().replace(/[._]/g, "-"), index + 1);
   });
   return names;
 }
@@ -1049,14 +970,10 @@ function globToRegExp(glob) {
     if (char === "*" && glob[index + 1] === "*") {
       out += ".*";
       index += 1;
-      if (glob[index + 1] === "/")
-        index += 1;
-    } else if (char === "*")
-      out += "[^/]*";
-    else if (char === "?")
-      out += "[^/]";
-    else
-      out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+      if (glob[index + 1] === "/") index += 1;
+    } else if (char === "*") out += "[^/]*";
+    else if (char === "?") out += "[^/]";
+    else out += char.replace(/[.+^${}()|[\]\\]/g, "\\$&");
   }
   return new RegExp(`^${out}$`);
 }
@@ -1064,19 +981,14 @@ function parseGitignore(text, base) {
   const rules = [];
   for (const raw of text.split("\n")) {
     let line = raw.replace(/\s+$/, "");
-    if (!line || line.startsWith("#"))
-      continue;
+    if (!line || line.startsWith("#")) continue;
     const negate = line.startsWith("!");
-    if (negate)
-      line = line.slice(1);
+    if (negate) line = line.slice(1);
     const folderOnly = line.endsWith("/");
-    if (folderOnly)
-      line = line.slice(0, -1);
+    if (folderOnly) line = line.slice(0, -1);
     const anchored = line.includes("/");
-    if (line.startsWith("/"))
-      line = line.slice(1);
-    if (!line)
-      continue;
+    if (line.startsWith("/")) line = line.slice(1);
+    if (!line) continue;
     rules.push({ base, negate, folderOnly, anchored, pattern: globToRegExp(line) });
   }
   return rules;
@@ -1088,28 +1000,22 @@ function isIgnored(rules, file) {
     const folder = depth < parts.length;
     let ignored = false;
     for (const rule of rules) {
-      if (rule.folderOnly && !folder)
-        continue;
-      if (rule.base && !candidate.startsWith(`${rule.base}/`))
-        continue;
+      if (rule.folderOnly && !folder) continue;
+      if (rule.base && !candidate.startsWith(`${rule.base}/`)) continue;
       const relativePath = rule.base ? candidate.slice(rule.base.length + 1) : candidate;
       const target = rule.anchored ? relativePath : relativePath.split("/").pop() ?? "";
-      if (rule.pattern.test(target))
-        ignored = !rule.negate;
+      if (rule.pattern.test(target)) ignored = !rule.negate;
     }
-    if (ignored)
-      return true;
+    if (ignored) return true;
   }
   return false;
 }
 function gitRoot(start) {
   let current = start;
   for (; ; ) {
-    if (existsSync(join2(current, ".git")))
-      return current;
+    if (existsSync(join2(current, ".git"))) return current;
     const parent = dirname(current);
-    if (parent === current)
-      return null;
+    if (parent === current) return null;
     current = parent;
   }
 }
@@ -1127,19 +1033,23 @@ function deprecatedSettingFindings(rules, names, evidenceFor, flex = false) {
       evidence: evidenceFor(entry.name)
     }));
   };
-  for (const entry of data.settings)
-    if (present.has(entry.name))
-      add(entry, false);
+  for (const entry of data.settings) if (present.has(entry.name)) add(entry, false);
   if (flex) {
     for (const entry of data.flexConsumption) {
-      if (entry.platformManaged || results.has(entry.name) || !present.has(entry.name))
-        continue;
+      if (entry.platformManaged || results.has(entry.name) || !present.has(entry.name)) continue;
       add(entry, true);
     }
   }
   return [...results.values()];
 }
 var ProjectScan = class {
+  constructor(root, loaded, day) {
+    this.root = root;
+    this.loaded = loaded;
+    this.day = day;
+    this.files = walk(root);
+    this.facts = { projectPath: root, fileCount: this.files.length, truncated: this.files.length >= MAX_FILES, functionRoots: [], hasAzureYaml: this.files.includes("azure.yaml") };
+  }
   root;
   loaded;
   day;
@@ -1148,13 +1058,6 @@ var ProjectScan = class {
   findings = [];
   hosts = [];
   settingFiles = [];
-  constructor(root, loaded, day) {
-    this.root = root;
-    this.loaded = loaded;
-    this.day = day;
-    this.files = walk(root);
-    this.facts = { projectPath: root, fileCount: this.files.length, truncated: this.files.length >= MAX_FILES, functionRoots: [], hasAzureYaml: this.files.includes("azure.yaml") };
-  }
   read(file) {
     return readSmall(join2(this.root, file));
   }
@@ -1167,31 +1070,24 @@ var ProjectScan = class {
     if (!hostFiles.length) {
       this.findings.push(checkFinding({ code: "config.no-host-json", status: "problem", message: "No host.json was found; this folder does not look like an Azure Functions project.", fix: "Pass --dir with the Function App folder (the one with host.json).", evidence: [{ file: "." }] }));
     }
-    for (const file of hostFiles)
-      this.scanHost(file);
-    for (const file of this.files.filter((name) => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== "extensions.csproj"))
-      this.scanCsproj(file);
-    for (const file of this.named("package.json"))
-      this.scanPackageJson(file);
+    for (const file of hostFiles) this.scanHost(file);
+    for (const file of this.files.filter((name) => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== "extensions.csproj")) this.scanCsproj(file);
+    for (const file of this.named("package.json")) this.scanPackageJson(file);
     this.detectPython();
-    for (const file of this.named("local.settings.json"))
-      this.scanLocalSettings(file);
-    for (const file of this.files.filter((name) => name.endsWith(".bicep")))
-      this.scanBicep(file);
+    for (const file of this.named("local.settings.json")) this.scanLocalSettings(file);
+    for (const file of this.files.filter((name) => name.endsWith(".bicep"))) this.scanBicep(file);
     for (const { file, keys } of this.settingFiles) {
       this.findings.push(...deprecatedSettingFindings(this.loaded.rules, keys, (name) => [{ file, property: `Values.${name}` }]));
     }
     this.secretFiles();
     const texts = this.sourceTexts();
     this.durable(texts);
-    if (this.facts.language === "python")
-      this.python(texts);
+    if (this.facts.language === "python") this.python(texts);
     this.go();
   }
   scanHost(file) {
     const text = this.read(file);
-    if (text === null)
-      return;
+    if (text === null) return;
     const host = parseJson(text);
     if (!host || typeof host !== "object") {
       this.hosts.push({ file, data: null });
@@ -1213,13 +1109,11 @@ var ProjectScan = class {
       }));
     }
     const range = data.extensionBundle?.version;
-    if (typeof range !== "string")
-      return;
+    if (typeof range !== "string") return;
     this.facts.extensionBundle = range;
     const major = /\[(\d+)\./.exec(range)?.[1];
     const entry = major ? this.loaded.lifecycle.extensionBundles[major] : void 0;
-    if (!entry)
-      return;
+    if (!entry) return;
     const current = this.loaded.rules.extensionBundle.range;
     this.findings.push(checkFinding({
       code: `bundle.v${major}`,
@@ -1232,8 +1126,7 @@ var ProjectScan = class {
   }
   scanCsproj(file) {
     const text = this.read(file);
-    if (text === null)
-      return;
+    if (text === null) return;
     this.facts.language ??= "dotnet";
     const frameworks = /<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/i.exec(text);
     if (frameworks) {
@@ -1241,8 +1134,7 @@ var ProjectScan = class {
       this.facts.targetFrameworks = list;
       for (const version of list) {
         const finding = languageFinding(this.loaded, "dotnet", version.toLowerCase(), this.day, [{ file, line: lineOf(text, frameworks.index), value: version }]);
-        if (finding)
-          this.findings.push(finding);
+        if (finding) this.findings.push(finding);
       }
     }
     const functionsVersion = /<AzureFunctionsVersion>([^<]+)<\/AzureFunctionsVersion>/i.exec(text);
@@ -1264,27 +1156,23 @@ var ProjectScan = class {
     if (inProcess) {
       this.facts.programmingModel = "dotnet-in-process";
       const finding = modelFinding(this.loaded, "dotnet-in-process", this.day, [{ file, line: lineOf(text, inProcess.index), value: "Microsoft.NET.Sdk.Functions" }]);
-      if (finding)
-        this.findings.push(finding);
+      if (finding) this.findings.push(finding);
     } else if (/<PackageReference\s+Include="Microsoft\.Azure\.Functions\.Worker"/i.test(text)) {
       this.facts.programmingModel = "dotnet-isolated";
     }
   }
   scanPackageJson(file) {
     const text = this.read(file);
-    if (text === null)
-      return;
+    if (text === null) return;
     const pkg = parseJson(text);
     const range = pkg?.dependencies?.["@azure/functions"] ?? pkg?.devDependencies?.["@azure/functions"];
-    if (!range)
-      return;
+    if (!range) return;
     this.facts.language ??= "node";
     const major = Number(/(\d+)/.exec(range)?.[1]);
     if (major && major < 4) {
       this.facts.programmingModel = "node-v3";
       const finding = modelFinding(this.loaded, "node-v3", this.day, [{ file, line: lineMatching(text, /"@azure\/functions"/), value: range }]);
-      if (finding)
-        this.findings.push(finding);
+      if (finding) this.findings.push(finding);
     } else if (major >= 4) {
       this.facts.programmingModel = "node-v4";
     }
@@ -1292,41 +1180,34 @@ var ProjectScan = class {
     if (engine) {
       this.facts.nodeVersion = engine;
       const finding = languageFinding(this.loaded, "node", engine, this.day, [{ file, line: lineMatching(text, /"node"\s*:/), value: pkg?.engines?.node }]);
-      if (finding)
-        this.findings.push(finding);
+      if (finding) this.findings.push(finding);
     }
   }
   detectPython() {
-    if (this.facts.language)
-      return;
+    if (this.facts.language) return;
     const v2 = this.named("function_app.py");
     const v1 = this.named("function.json").filter((file) => this.functionJsonIsPython(file));
     const requirements = this.named("requirements.txt").some((file) => /^azure-functions\b/im.test(this.read(file) ?? ""));
-    if (!v2.length && !v1.length && !requirements)
-      return;
+    if (!v2.length && !v1.length && !requirements) return;
     this.facts.language = "python";
     if (v2.length) {
       this.facts.programmingModel = "python-v2";
     } else if (v1.length) {
       this.facts.programmingModel = "python-v1";
       const finding = modelFinding(this.loaded, "python-v1", this.day, v1.slice(0, 5).map((file) => ({ file })));
-      if (finding)
-        this.findings.push(finding);
+      if (finding) this.findings.push(finding);
     }
   }
   functionJsonIsPython(file) {
     const data = parseJson(this.read(file) ?? "");
-    if (data?.scriptFile)
-      return data.scriptFile.endsWith(".py");
+    if (data?.scriptFile) return data.scriptFile.endsWith(".py");
     return this.files.some((name) => posix.dirname(name) === posix.dirname(file) && name.endsWith(".py"));
   }
   scanLocalSettings(file) {
     const text = this.read(file);
-    if (text === null)
-      return;
+    if (text === null) return;
     const values = parseJson(text)?.Values;
-    if (!values || typeof values !== "object")
-      return;
+    if (!values || typeof values !== "object") return;
     const keys = Object.keys(values).sort();
     this.facts.localSettingKeys = keys;
     this.settingFiles.push({ file, keys });
@@ -1353,19 +1234,16 @@ var ProjectScan = class {
     if (raw.toLowerCase() === "dotnet" && this.facts.programmingModel !== "dotnet-in-process") {
       this.facts.programmingModel = "dotnet-in-process";
       const finding = modelFinding(this.loaded, "dotnet-in-process", this.day, [{ file, property: "Values.FUNCTIONS_WORKER_RUNTIME", value: "dotnet" }]);
-      if (finding)
-        this.findings.push(finding);
+      if (finding) this.findings.push(finding);
     }
   }
   scanBicep(file) {
     const text = this.read(file);
-    if (text === null)
-      return;
+    if (text === null) return;
     const y1 = /name:\s*'Y1'/.exec(text) ?? /tier:\s*'Dynamic'/.exec(text);
     const linux = /reserved:\s*true/.test(text) || /kind:\s*'[^']*linux/i.test(text);
     const flex = /name:\s*'FC1'/.test(text);
-    if (flex)
-      this.facts.hostingPlan ??= "flex-consumption";
+    if (flex) this.facts.hostingPlan ??= "flex-consumption";
     if (y1 && linux) {
       this.facts.hostingPlan = "linux-consumption";
       const plan = this.loaded.lifecycle.hostingPlans["linux-consumption"];
@@ -1387,27 +1265,22 @@ var ProjectScan = class {
   secretFiles() {
     const { files: names, source: source2 } = this.loaded.rules.secretFiles;
     const secrets = this.files.filter((file) => names.includes(posix.basename(file)));
-    if (!secrets.length)
-      return;
+    if (!secrets.length) return;
     const repository = gitRoot(this.root);
-    if (!repository)
-      return;
+    if (!repository) return;
     const prefix = relative(repository, this.root).split(sep).join("/");
     const inRepo = (file) => prefix ? `${prefix}/${file}` : file;
     const rules = [];
     const exclude = readSmall(join2(repository, ".git", "info", "exclude"));
-    if (exclude)
-      rules.push(...parseGitignore(exclude, ""));
+    if (exclude) rules.push(...parseGitignore(exclude, ""));
     const folders = /* @__PURE__ */ new Set([""]);
     for (const file of secrets) {
       const parts = inRepo(file).split("/");
-      for (let depth = 1; depth < parts.length; depth += 1)
-        folders.add(parts.slice(0, depth).join("/"));
+      for (let depth = 1; depth < parts.length; depth += 1) folders.add(parts.slice(0, depth).join("/"));
     }
     for (const folder of [...folders].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))) {
       const text = readSmall(join2(repository, folder, ".gitignore"));
-      if (text)
-        rules.push(...parseGitignore(text, folder));
+      if (text) rules.push(...parseGitignore(text, folder));
     }
     for (const file of secrets.filter((name) => !isIgnored(rules, inRepo(name)))) {
       this.findings.push(checkFinding({
@@ -1424,8 +1297,7 @@ var ProjectScan = class {
     const texts = /* @__PURE__ */ new Map();
     for (const file of this.files.filter((name) => SOURCE_FILES.test(name)).slice(0, MAX_SOURCE_FILES)) {
       const text = this.read(file);
-      if (text !== null)
-        texts.set(file, text);
+      if (text !== null) texts.set(file, text);
     }
     return texts;
   }
@@ -1439,15 +1311,12 @@ var ProjectScan = class {
           break;
         }
       }
-      if (match)
-        break;
+      if (match) break;
     }
-    if (!match)
-      return;
+    if (!match) return;
     for (const host of this.hosts) {
       const extensions = host.data?.extensions;
-      if (!host.data || extensions?.durableTask)
-        continue;
+      if (!host.data || extensions?.durableTask) continue;
       this.findings.push(checkFinding({
         code: "config.durable-task-missing",
         status: "recommended",
@@ -1483,11 +1352,9 @@ var ProjectScan = class {
       const app = texts.get(at("function_app.py"));
       if (app !== void 0 && !REGISTER.test(app)) {
         for (const [file, text] of texts) {
-          if (!file.endsWith(".py") || file === at("function_app.py") || base !== "." && !file.startsWith(`${base}/`))
-            continue;
+          if (!file.endsWith(".py") || file === at("function_app.py") || base !== "." && !file.startsWith(`${base}/`)) continue;
           const blueprint = BLUEPRINT.exec(text);
-          if (!blueprint)
-            continue;
+          if (!blueprint) continue;
           this.findings.push(checkFinding({
             code: `python.blueprint-unregistered.${file}`,
             status: "problem",
@@ -1499,14 +1366,12 @@ var ProjectScan = class {
         }
       }
       const present = python.deployExclusions.filter((item) => existsSync(join2(this.root, base, item)));
-      if (!present.length)
-        continue;
+      if (!present.length) continue;
       const ignoreFile = at(".funcignore");
       const ignore = this.files.includes(ignoreFile) ? this.read(ignoreFile) : null;
       const listed = new Set((ignore ?? "").split("\n").map((line) => line.trim().replace(/^\//, "").replace(/\/$/, "")).filter(Boolean));
       const missing = present.filter((item) => !listed.has(item));
-      if (!missing.length)
-        continue;
+      if (!missing.length) continue;
       const items = missing.join(", ");
       this.findings.push(checkFinding({
         code: "python.deploy-exclusions",
@@ -1523,8 +1388,7 @@ var ProjectScan = class {
     const modules = this.named("go.mod");
     for (const { file, data } of this.hosts) {
       const handler = data?.customHandler;
-      if (!handler || typeof handler !== "object" || Array.isArray(handler))
-        continue;
+      if (!handler || typeof handler !== "object" || Array.isArray(handler)) continue;
       const description = handler.description;
       const executable = description?.defaultExecutablePath;
       const goExecutable = typeof executable === "string" && /(?:\.go$|(?:^|[/\\])go(?:\.exe)?$)/i.test(executable);
@@ -1534,8 +1398,7 @@ var ProjectScan = class {
         return moduleBase === base || moduleBase === "." || base.startsWith(`${moduleBase}/`);
       });
       const goSource = this.files.some((name) => posix.dirname(name) === base && name.endsWith(".go"));
-      if (!goExecutable && !goModule && !goSource)
-        continue;
+      if (!goExecutable && !goModule && !goSource) continue;
       this.findings.push(checkFinding({
         code: "go.custom-handler",
         status: "recommended",
@@ -1547,8 +1410,7 @@ var ProjectScan = class {
     }
     for (const file of modules) {
       const text = this.read(file);
-      if (!text || !text.toLowerCase().includes(go.workerModule.toLowerCase()))
-        continue;
+      if (!text || !text.toLowerCase().includes(go.workerModule.toLowerCase())) continue;
       this.facts.language ??= "go";
       const directive = /^[ \t]*go[ \t]+(\d+\.\d+(?:\.\d+)?)[ \t]*$/m.exec(text);
       if (directive && versionLess(directive[1], go.minimumVersion)) {
@@ -1562,35 +1424,27 @@ var ProjectScan = class {
   }
 };
 function scanProject(root, loaded, day) {
-  if (!existsSync(root) || !lstatSync(root).isDirectory())
-    throw new Error(`The folder does not exist: ${root}`);
+  if (!existsSync(root) || !lstatSync(root).isDirectory()) throw new Error(`The folder does not exist: ${root}`);
   const scan = new ProjectScan(root, loaded, day);
   scan.run();
   return { facts: scan.facts, findings: scan.findings };
 }
 
-// lib/tools/app/checks/app.js
+// src/tools/app/checks/app.ts
 function planKind(site, plan) {
-  if (site.properties.managedEnvironmentId)
-    return "container-apps";
+  if (site.properties.managedEnvironmentId) return "container-apps";
   const sku = plan?.sku?.name ?? "";
   const tier = plan?.sku?.tier ?? site.properties.sku ?? "";
-  if (site.properties.functionAppConfig || sku === "FC1" || tier === "FlexConsumption")
-    return "flex-consumption";
-  if (sku === "Y1" || tier === "Dynamic")
-    return /linux/i.test(site.kind ?? "") ? "linux-consumption" : "windows-consumption";
-  if (/^EP/i.test(sku) || tier === "ElasticPremium")
-    return "premium";
+  if (site.properties.functionAppConfig || sku === "FC1" || tier === "FlexConsumption") return "flex-consumption";
+  if (sku === "Y1" || tier === "Dynamic") return /linux/i.test(site.kind ?? "") ? "linux-consumption" : "windows-consumption";
+  if (/^EP/i.test(sku) || tier === "ElasticPremium") return "premium";
   return "dedicated";
 }
 function runFromPackage(value) {
   const text = value?.trim();
-  if (!text)
-    return "unset";
-  if (text === "0")
-    return "zero";
-  if (text === "1")
-    return "one";
+  if (!text) return "unset";
+  if (text === "0") return "zero";
+  if (text === "1") return "one";
   return /^https:\/\//i.test(text) ? "url" : "other";
 }
 function languageOf(stack) {
@@ -1686,15 +1540,13 @@ function checkApp(documents, loaded, day) {
   if (worker === "dotnet") {
     facts.programmingModel = "dotnet-in-process";
     const finding = modelFinding(loaded, "dotnet-in-process", day, [{ property: "FUNCTIONS_WORKER_RUNTIME", value: "dotnet" }]);
-    if (finding)
-      findings.push(finding);
+    if (finding) findings.push(finding);
   } else if (worker === "dotnet-isolated") {
     facts.programmingModel = "dotnet-isolated";
   }
   if (language && version) {
     const finding = languageFinding(loaded, language, version, day, [{ property: "runtime", value: `${runtime.stack}|${runtime.version ?? ""}` }]);
-    if (finding)
-      findings.push(finding);
+    if (finding) findings.push(finding);
   }
   if (kind === "linux-consumption") {
     const entry = lifecycle.hostingPlans["linux-consumption"];
@@ -1731,7 +1583,7 @@ function checkApp(documents, loaded, day) {
   return { facts, findings };
 }
 
-// lib/tools/app/commands/check.js
+// src/tools/app/commands/check.ts
 var OFFLINE_NOTE = "--offline uses only the bundled snapshot; otherwise a newer published copy and live functionAppStacks dates are used (data.provenance says which).";
 var METRIC_ALERTS_API_VERSION = "2018-03-01";
 var LOG_ALERTS_API_VERSION = "2023-12-01";
@@ -1741,8 +1593,7 @@ function counts(findings) {
   return `${findings.length} finding(s)${parts.length ? ` (${parts.join(", ")})` : ""}`;
 }
 function nextSteps(findings, recheck) {
-  if (!findings.length)
-    return ["No rule found a problem. For a deeper review, follow playbooks/review.md."];
+  if (!findings.length) return ["No rule found a problem. For a deeper review, follow playbooks/review.md."];
   const next = ['Fix "unsupported" and "problem" findings first; each finding has a fix and evidence.'];
   if (findings.some((finding) => /^(?:language|model|runtime|hosting|bundle)\./.test(finding.code) && finding.status !== "recommended")) {
     next.push("Lifecycle findings mean a migration (runtime, language, model, or plan); plan it with the user before changing code.");
@@ -1868,20 +1719,16 @@ var checkCommands = [
   }
 ];
 
-// lib/tools/app/commands/ops.js
+// src/tools/app/commands/ops.ts
 var POLL_MS = 1e4;
 function readHostStatus(client, app) {
   return client.arm("GET", `${app.id}/hostruntime/admin/host/status`, WEB_API_VERSION);
 }
 function isRestarted(before, after, elapsedMs) {
-  if (after.state !== "Running")
-    return false;
-  if (before?.instanceId && after.instanceId && before.instanceId !== after.instanceId)
-    return true;
-  if (typeof after.processUptime !== "number")
-    return false;
-  if (typeof before?.processUptime === "number")
-    return after.processUptime < before.processUptime;
+  if (after.state !== "Running") return false;
+  if (before?.instanceId && after.instanceId && before.instanceId !== after.instanceId) return true;
+  if (typeof after.processUptime !== "number") return false;
+  if (typeof before?.processUptime === "number") return after.processUptime < before.processUptime;
   return after.processUptime <= elapsedMs + POLL_MS;
 }
 var opsCommands = [
@@ -1945,14 +1792,12 @@ var opsCommands = [
       try {
         await client.arm("POST", `${app.id}/restart`, WEB_API_VERSION);
       } catch (error) {
-        if (isOutcomeUnknown(error))
-          throw outcomeUnknown(error, `Restart of ${app.label}`, `host status ${app.ref}`);
+        if (isOutcomeUnknown(error)) throw outcomeUnknown(error, `Restart of ${app.label}`, `host status ${app.ref}`);
         throw error;
       }
       const result3 = await waitFor(() => tryRead(() => readHostStatus(client, app)), (status, elapsed) => isRestarted(before, status, elapsed), { sleep, waitMs: waitSeconds * 1e3, intervalMs: POLL_MS });
       const data = { verified: result3.done, waitedSeconds: Math.round(result3.elapsedMs / 1e3), state: result3.value?.state, before: before && { instanceId: before.instanceId, uptimeSeconds: secondsOf(before) }, after: result3.value && { instanceId: result3.value.instanceId, uptimeSeconds: secondsOf(result3.value) } };
-      if (result3.done)
-        return { summary: `${app.label} restarted and the host is Running.`, data };
+      if (result3.done) return { summary: `${app.label} restarted and the host is Running.`, data };
       return {
         summary: `${app.label}: restart was sent once, but a new host process was not confirmed within ${waitSeconds}s.`,
         data,
@@ -1965,7 +1810,7 @@ function secondsOf(status) {
   return typeof status.processUptime === "number" ? Math.round(status.processUptime / 1e3) : void 0;
 }
 
-// lib/tools/app/commands/settings.js
+// src/tools/app/commands/settings.ts
 var FLEX_UNSUPPORTED_SETTINGS = /* @__PURE__ */ new Set([
   "ENABLE_ORYX_BUILD",
   "FUNCTIONS_EXTENSION_VERSION",
@@ -1993,20 +1838,12 @@ function valueOf(entry) {
   return typeof entry === "string" ? entry : entry?.value;
 }
 function sameEntry(a, b) {
-  if (a === void 0 || b === void 0)
-    return a === b;
-  if (typeof a === "string" || typeof b === "string")
-    return a === b;
+  if (a === void 0 || b === void 0) return a === b;
+  if (typeof a === "string" || typeof b === "string") return a === b;
   return a.value === b.value && a.type.toLowerCase() === b.type.toLowerCase();
 }
-function shown(kind, name, entry) {
-  const value = valueOf(entry) ?? "";
-  if (kind === "connectionstrings" && !isKeyVaultReference(value))
-    return "<redacted>";
-  return redactValue(name, value).value;
-}
 function listCollection(client, app, kind) {
-  return client.arm("POST", `${app.id}/config/${kind}/list`, WEB_API_VERSION, { idempotent: true });
+  return client.arm("POST", `${app.id}/config/${kind}/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true });
 }
 async function hostingPlanOf(client, app) {
   const site = await client.arm("GET", app.id, WEB_API_VERSION);
@@ -2021,36 +1858,30 @@ async function requestedValues(args, context) {
   const name = stringFlag(args, "name");
   const inline = stringFlag(args, "value");
   const file = stringFlag(args, "value-file");
-  if (inline !== void 0 && file !== void 0)
-    throw new ToolError(EXIT.usage, "Use either --value or --value-file, not both.");
+  if (inline !== void 0 && file !== void 0) throw new ToolError(EXIT.usage, "Use either --value or --value-file, not both.");
   if (name !== void 0) {
-    if (inline === void 0 && file === void 0)
-      throw new ToolError(EXIT.usage, `Pass --value <v> or --value-file <file|-> for ${name}.`);
+    if (inline === void 0 && file === void 0) throw new ToolError(EXIT.usage, `Pass --value <v> or --value-file <file|-> for ${name}.`);
     values.set(name, file !== void 0 ? stripFinalNewline(await context.readInput(file)) : inline);
   } else if (inline !== void 0 || file !== void 0) {
     throw new ToolError(EXIT.usage, "--value and --value-file need --name.");
   }
   for (const pair of listFlag(args, "set")) {
     const eq = pair.indexOf("=");
-    if (eq < 1)
-      throw new ToolError(EXIT.usage, `--set expects NAME=VALUE, got "${pair}".`);
+    if (eq < 1) throw new ToolError(EXIT.usage, "--set expects NAME=VALUE.");
     values.set(pair.slice(0, eq), pair.slice(eq + 1));
   }
-  if (values.size === 0)
-    throw new ToolError(EXIT.usage, "Nothing to set. Pass --name <n> --value <v>, --name <n> --value-file <file|->, or --set NAME=VALUE (repeatable).");
+  if (values.size === 0) throw new ToolError(EXIT.usage, "Nothing to set. Pass --name <n> --value <v>, --name <n> --value-file <file|->, or --set NAME=VALUE (repeatable).");
   return values;
 }
 function validateNames(names) {
   for (const name of names) {
-    if (!SETTING_NAME.test(name))
-      throw new ToolError(EXIT.usage, `Invalid setting name "${name}". Use letters, digits, and _ . : -.`);
+    if (!SETTING_NAME.test(name)) throw new ToolError(EXIT.usage, `Invalid setting name "${name}". Use letters, digits, and _ . : -.`);
   }
 }
 function connectionStringType(args) {
   const raw = stringFlag(args, "type") ?? "Custom";
   const type = CONNECTION_STRING_TYPES.find((item) => item.toLowerCase() === raw.toLowerCase());
-  if (!type)
-    throw new ToolError(EXIT.usage, `Unknown --type "${raw}". Use one of: ${CONNECTION_STRING_TYPES.join(", ")}.`);
+  if (!type) throw new ToolError(EXIT.usage, `Unknown --type "${raw}". Use one of: ${CONNECTION_STRING_TYPES.join(", ")}.`);
   return type;
 }
 function kindOf(args) {
@@ -2077,19 +1908,13 @@ async function applyEdits(args, context, app, kind, edit, command, extraSteps = 
       changes.push({ name: existingName, action: "remove" });
       continue;
     }
-    if (existingName !== void 0)
-      delete merged[existingName];
+    if (existingName !== void 0) delete merged[existingName];
     merged[existingName ?? name] = next;
-    if (before === void 0)
-      changes.push({ name, action: "add", value: shown(kind, name, next) });
-    else if (sameEntry(before, next))
-      changes.push({ name: existingName, action: "unchanged", value: shown(kind, name, next) });
-    else
-      changes.push({ name: existingName, action: "update", value: shown(kind, name, next), previous: shown(kind, name, before) });
+    const action = before === void 0 ? "add" : sameEntry(before, next) ? "unchanged" : "update";
+    changes.push({ name: existingName ?? name, action });
   }
   const effective = changes.filter((change) => change.action !== "unchanged");
-  if (effective.length === 0)
-    return { changes, verified: true, findings: [] };
+  if (effective.length === 0) return { changes, verified: true, findings: [] };
   const destructive = effective.some((change) => change.action !== "add");
   const step2 = { action: `replace ${collectionLabel(kind)} (full merged collection, ${Object.keys(merged).length} entries)`, method: "PUT", url: `${app.id}/config/${kind}?api-version=${WEB_API_VERSION}` };
   requireApproval(args, command, {
@@ -2100,19 +1925,16 @@ async function applyEdits(args, context, app, kind, edit, command, extraSteps = 
     changes
   });
   try {
-    await client.arm("PUT", `${app.id}/config/${kind}`, WEB_API_VERSION, { body: { properties: merged } });
+    await client.arm("PUT", `${app.id}/config/${kind}`, WEB_API_VERSION, { body: { properties: merged }, omitErrorDetails: true });
   } catch (error) {
-    if (isOutcomeUnknown(error))
-      throw outcomeUnknown(error, `Update of ${collectionLabel(kind)}`, `settings list ${app.ref}`);
+    if (isOutcomeUnknown(error)) throw outcomeUnknown(error, `Update of ${collectionLabel(kind)}`, `settings list ${app.ref}`);
     throw error;
   }
   const after = (await listCollection(client, app, kind)).properties ?? {};
   const findings = [];
   const verified = effective.every((change) => change.action === "remove" ? !(change.name in after) : sameEntry(after[change.name], merged[change.name]));
-  if (!verified)
-    findings.push({ severity: "warning", code: "SettingsNotVerified", message: "The read-back does not match the requested change yet.", fix: `Run \`settings list ${app.ref}\` in a minute. Do not resend.` });
-  if (kind !== "appsettings")
-    return { changes, verified, findings };
+  if (!verified) findings.push({ severity: "warning", code: "SettingsNotVerified", message: "The read-back does not match the requested change yet.", fix: `Run \`settings list ${app.ref}\` in a minute. Do not resend.` });
+  if (kind !== "appsettings") return { changes, verified, findings };
   const keyVault = await checkKeyVaultReferences(context, app, effective, merged);
   findings.push(...keyVault.findings);
   return { changes, verified, findings, keyVaultReferences: keyVault.statuses.length ? keyVault.statuses : void 0 };
@@ -2122,7 +1944,7 @@ async function checkKeyVaultReferences(context, app, changes, merged) {
   const findings = [];
   const statuses = [];
   for (const name of names) {
-    const read = () => tryRead(() => context.client.arm("GET", `${app.id}/config/configreferences/appsettings/${encodeURIComponent(name)}`, WEB_API_VERSION));
+    const read = () => tryRead(() => context.client.arm("GET", `${app.id}/config/configreferences/appsettings/${encodeURIComponent(name)}`, WEB_API_VERSION, { omitErrorDetails: true }));
     let status = await read();
     if (status?.properties?.status !== "Resolved" && !isFinalFailure(status?.properties?.status)) {
       status = (await waitFor(read, (value) => value.properties?.status === "Resolved" || isFinalFailure(value.properties?.status), { sleep: context.sleep, waitMs: KV_WAIT_MS, intervalMs: KV_POLL_MS })).value ?? status;
@@ -2130,7 +1952,7 @@ async function checkKeyVaultReferences(context, app, changes, merged) {
     const state = status?.properties?.status;
     statuses.push({ name, status: state ?? "Unknown" });
     if (state !== "Resolved") {
-      findings.push({ severity: "error", code: "KeyVaultReferenceUnresolved", message: `${name}: ${state ?? "status unavailable"}. ${status?.properties?.details ?? ""}`.trim(), fix: 'Grant the app identity "Key Vault Secrets User" on the vault (separate approval), check the secret URI and vault network access, then run `settings list`.' });
+      findings.push({ severity: "error", code: "KeyVaultReferenceUnresolved", message: `${name}: ${state ?? "status unavailable"}.`, fix: 'Grant the app identity "Key Vault Secrets User" on the vault (separate approval), check the secret URI and vault network access, then run `settings list`.' });
     }
   }
   return { findings, statuses };
@@ -2146,8 +1968,7 @@ async function planSticky(client, app, kind, names) {
   const lists = { appSettingNames: [...current.appSettingNames ?? []], connectionStringNames: [...current.connectionStringNames ?? []] };
   const field = stickyField(kind);
   const added = names.filter((name) => !lists[field].some((existing) => existing.toLowerCase() === name.toLowerCase()));
-  if (added.length === 0)
-    return void 0;
+  if (added.length === 0) return void 0;
   lists[field].push(...added);
   return { step: { action: `mark ${added.join(", ")} as slot settings (sticky)`, method: "PUT", url: `${app.siteId}/config/slotConfigNames?api-version=${WEB_API_VERSION}`, body: { properties: lists } }, added };
 }
@@ -2155,8 +1976,7 @@ async function applySticky(context, app, kind, plan) {
   try {
     await context.client.arm("PUT", `${app.siteId}/config/slotConfigNames`, WEB_API_VERSION, { body: plan.step.body });
   } catch (error) {
-    if (isOutcomeUnknown(error))
-      throw outcomeUnknown(error, "Update of slot setting names", `slots list --app ${app.name}`);
+    if (isOutcomeUnknown(error)) throw outcomeUnknown(error, "Update of slot setting names", `slots list --app ${app.name}`);
     throw error;
   }
   const after = (await readSlotConfigNames(context.client, app))?.properties?.[stickyField(kind)] ?? [];
@@ -2167,13 +1987,11 @@ function isFinalFailure(status) {
   return Boolean(status && status !== "Resolved" && status !== "Initialized");
 }
 function flexFindings(plan, kind, names) {
-  if (plan !== "FlexConsumption" || kind !== "appsettings")
-    return [];
+  if (plan !== "FlexConsumption" || kind !== "appsettings") return [];
   return [...names].filter((name) => FLEX_UNSUPPORTED_SETTINGS.has(name.toUpperCase())).map((name) => ({ severity: "error", code: "FlexUnsupportedSetting", message: `${name} is not used on Flex Consumption.`, fix: "Use properties.functionAppConfig instead (`docs search flex consumption deprecations`)." }));
 }
 function keyVaultSummary(statuses) {
-  if (!statuses?.length)
-    return "";
+  if (!statuses?.length) return "";
   const unresolved = statuses.filter((item) => item.status !== "Resolved");
   return unresolved.length === 0 ? ` Key Vault reference resolved: ${statuses.map((item) => item.name).join(", ")}.` : ` Key Vault reference not resolved: ${unresolved.map((item) => `${item.name} (${item.status})`).join(", ")}.`;
 }
@@ -2202,19 +2020,16 @@ var settingsCommands = [
     handler: async (args, context) => {
       const app = await appTarget(context.client, args);
       const kind = kindOf(args);
-      if (kind === "appsettings" && stringFlag(args, "type") !== void 0)
-        throw new ToolError(EXIT.usage, "--type applies only with --connection-string.");
+      if (kind === "appsettings" && stringFlag(args, "type") !== void 0) throw new ToolError(EXIT.usage, "--type applies only with --connection-string.");
       const type = kind === "connectionstrings" ? connectionStringType(args) : void 0;
       const values = await requestedValues(args, context);
       validateNames(values.keys());
       const blocked = flexFindings(await hostingPlanOf(context.client, app), kind, values.keys());
-      if (blocked.length)
-        throw new ToolError(EXIT.precheck, `Pre-check failed: ${blocked.map((finding) => finding.message).join(" ")}`, { findings: blocked });
+      if (blocked.length) throw new ToolError(EXIT.precheck, `Pre-check failed: ${blocked.map((finding) => finding.message).join(" ")}`, { findings: blocked });
       const command = `settings set ${app.ref}`;
       const sticky = boolFlag(args, "sticky") ? await planSticky(context.client, app, kind, [...values.keys()]) : void 0;
       const applied = await applyEdits(args, context, app, kind, () => new Map([...values].map(([name, value]) => [name, type ? { value, type } : value])), command, sticky ? [sticky.step] : []);
-      if (!sticky)
-        return result(app, kind, applied);
+      if (!sticky) return result(app, kind, applied);
       if (!applied.changes.some((change) => change.action !== "unchanged")) {
         requireApproval(args, command, { risk: "R1", impact: `Mark ${sticky.added.join(", ")} on ${app.name} as slot settings: they stay with their slot during a swap.`, steps: [sticky.step], rollback: "Remove the names from config/slotConfigNames with `rest put`." });
       }
@@ -2231,8 +2046,7 @@ var settingsCommands = [
       const app = await appTarget(context.client, args);
       const kind = kindOf(args);
       const names = listFlag(args, "name");
-      if (names.length === 0)
-        throw new ToolError(EXIT.usage, "Pass --name <setting> (repeatable).");
+      if (names.length === 0) throw new ToolError(EXIT.usage, "Pass --name <setting> (repeatable).");
       validateNames(names);
       const applied = await applyEdits(args, context, app, kind, () => new Map(names.map((name) => [name, void 0])), `settings delete ${app.ref}`);
       return result(app, kind, applied);
@@ -2240,10 +2054,10 @@ var settingsCommands = [
   }
 ];
 
-// lib/tools/app/commands/read.js
+// src/tools/app/commands/read.ts
 var ACTIVITY_LOG_API_VERSION = "2015-04-01";
 function listSettings(client, app) {
-  return client.arm("POST", `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true });
+  return client.arm("POST", `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true });
 }
 var DEPLOYMENT_STATUS = { 0: "Pending", 1: "Building", 2: "Deploying", 3: "Failed", 4: "Success" };
 var LOG_PRESETS = {
@@ -2266,8 +2080,7 @@ function roleName(app) {
 }
 async function findAppInsights(client, app, explicit) {
   if (explicit) {
-    if (!AI_COMPONENT_ID.test(explicit))
-      throw new ToolError(EXIT.usage, "--app-insights must be a Microsoft.Insights/components resource ID.");
+    if (!AI_COMPONENT_ID.test(explicit)) throw new ToolError(EXIT.usage, "--app-insights must be a Microsoft.Insights/components resource ID.");
     return explicit;
   }
   const key = instrumentationKeyOf((await listSettings(client, app)).properties);
@@ -2285,14 +2098,12 @@ async function findAppInsights(client, app, explicit) {
   return rows[0].id;
 }
 function cell(value) {
-  if (typeof value !== "string")
-    return value;
+  if (typeof value !== "string") return value;
   const scrubbed = scrubText(value);
   return scrubbed.length > 1500 ? `${scrubbed.slice(0, 1500)}...` : scrubbed;
 }
 function isNoise(operation) {
-  if (!operation)
-    return false;
+  if (!operation) return false;
   return /^Microsoft\.Authorization\/policies\//i.test(operation) || /\/list[^/]*\/action$/i.test(operation);
 }
 var readCommands = [
@@ -2304,15 +2115,16 @@ var readCommands = [
       const name = stringFlag(args, "name");
       const resourceGroup = stringFlag(args, "resource-group");
       const subscription = stringFlag(args, "subscription");
-      if (name !== void 0 && !/^[A-Za-z0-9-]{1,60}$/.test(name))
-        throw new ToolError(EXIT.usage, "--name may contain only letters, digits, and hyphens.");
+      if (name !== void 0 && !/^[A-Za-z0-9-]{1,60}$/.test(name)) throw new ToolError(EXIT.usage, "--name may contain only letters, digits, and hyphens.");
       validateScope({ resourceGroup, subscription });
       const filters = [`type =~ 'microsoft.web/sites'`, `kind contains 'functionapp'`];
-      if (name)
-        filters.push(`name contains '${name}'`);
-      if (resourceGroup)
-        filters.push(`resourceGroup =~ '${resourceGroup}'`);
-      const rows = await queryGraph(client, `resources | where ${filters.join(" and ")} | project id, name, resourceGroup, subscriptionId, location, kind, state = tostring(properties.state), sku = tostring(properties.sku) | order by name asc`, subscription);
+      if (name) filters.push(`name contains '${name}'`);
+      if (resourceGroup) filters.push(`resourceGroup =~ '${resourceGroup}'`);
+      const rows = await queryGraph(
+        client,
+        `resources | where ${filters.join(" and ")} | project id, name, resourceGroup, subscriptionId, location, kind, state = tostring(properties.state), sku = tostring(properties.sku) | order by name asc`,
+        subscription
+      );
       return {
         summary: `${rows.length} Function App(s) found.`,
         data: rows.map((row) => ({ ...row, portal: `https://portal.azure.com/#@/resource${row.id}` })),
@@ -2369,30 +2181,30 @@ var readCommands = [
   {
     name: "settings list",
     usage: "settings list --app <name|id> [--slot <s>]",
-    description: "List app settings and connection strings with secrets redacted and Key Vault reference status.",
+    description: "List names and metadata for app settings and connection strings, including Key Vault reference status. Values are not shown.",
     handler: async (args, { client }) => {
       const app = await appTarget(client, args);
       const [settings, connectionStrings, sticky] = await Promise.all([
         listSettings(client, app),
-        client.arm("POST", `${app.id}/config/connectionstrings/list`, WEB_API_VERSION, { idempotent: true }),
+        client.arm("POST", `${app.id}/config/connectionstrings/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true }),
         readSlotConfigNames(client, app)
       ]);
       const isSticky = (names, name) => (names ?? []).some((item) => item.toLowerCase() === name.toLowerCase()) || void 0;
-      const views = redactSettings(settings.properties).map((view) => ({ ...view, sticky: isSticky(sticky?.properties?.appSettingNames, view.name) }));
+      const views = redactSettings(settings.properties).map(({ name, source: source2 }) => ({ name, source: source2, sticky: isSticky(sticky?.properties?.appSettingNames, name) }));
       const findings = [];
       let keyVaultReferences;
       if (views.some((view) => view.source === "keyVaultReference")) {
-        const refs = await client.arm("GET", `${app.id}/config/configreferences/appsettings`, WEB_API_VERSION);
-        keyVaultReferences = refs.value.map((ref) => ({ name: ref.name.split("/").pop() ?? ref.name, status: ref.properties.status, details: ref.properties.details }));
+        const refs = await client.arm("GET", `${app.id}/config/configreferences/appsettings`, WEB_API_VERSION, { omitErrorDetails: true });
+        keyVaultReferences = refs.value.map((ref) => ({ name: ref.name.split("/").pop() ?? ref.name, status: ref.properties.status }));
         for (const ref of keyVaultReferences.filter((item) => item.status && item.status !== "Resolved")) {
-          findings.push({ severity: "error", code: "KeyVaultReferenceUnresolved", message: `${ref.name}: ${ref.status}. ${ref.details ?? ""}`.trim(), fix: 'Grant the app identity "Key Vault Secrets User" on the vault and check the secret URI.' });
+          findings.push({ severity: "error", code: "KeyVaultReferenceUnresolved", message: `${ref.name}: ${ref.status}.`, fix: 'Grant the app identity "Key Vault Secrets User" on the vault and check the secret URI.' });
         }
       }
       return {
-        summary: `${views.length} app setting(s), ${Object.keys(connectionStrings.properties).length} connection string(s). Secret values are redacted.`,
+        summary: `${views.length} app setting(s), ${Object.keys(connectionStrings.properties).length} connection string(s). Values are not shown.`,
         data: {
           appSettings: views,
-          connectionStrings: Object.entries(connectionStrings.properties).map(([name, value]) => ({ name, type: value.type, value: "<redacted>", sticky: isSticky(sticky?.properties?.connectionStringNames, name) })),
+          connectionStrings: Object.entries(connectionStrings.properties).map(([name, { type }]) => ({ name, type, sticky: isSticky(sticky?.properties?.connectionStringNames, name) })),
           keyVaultReferences
         },
         findings
@@ -2407,8 +2219,7 @@ var readCommands = [
       const app = await appTarget(client, args);
       const site = await client.arm("GET", app.id, WEB_API_VERSION);
       const host = scmHost(site);
-      if (!host)
-        throw new ToolError(EXIT.unsupported, "This app has no SCM endpoint, so deployment history is not available here.", { next: ["Fall back to `docs get inspection/deployments`."] });
+      if (!host) throw new ToolError(EXIT.unsupported, "This app has no SCM endpoint, so deployment history is not available here.", { next: ["Fall back to `docs get inspection/deployments`."] });
       const deployments = await client.request("GET", `https://${host}/api/deployments`, SCM_RESOURCE);
       const top = intFlag(args, "top", 10, 50);
       const rows = deployments.sort((a, b) => (b.start_time ?? "").localeCompare(a.start_time ?? "")).slice(0, top).map((d) => ({ id: d.id, status: DEPLOYMENT_STATUS[d.status] ?? String(d.status), active: d.active, deployer: d.deployer, message: d.message || void 0, start: d.start_time, end: d.end_time ?? void 0 }));
@@ -2423,15 +2234,12 @@ var readCommands = [
     handler: async (args, { client, readInput: readInput2 }) => {
       const app = await appTarget(client, args);
       const kqlFile = stringFlag(args, "kql-file");
-      if (kqlFile && stringFlag(args, "kql"))
-        throw new ToolError(EXIT.usage, "Use either --kql or --kql-file, not both.");
+      if (kqlFile && stringFlag(args, "kql")) throw new ToolError(EXIT.usage, "Use either --kql or --kql-file, not both.");
       const kql = kqlFile ? (await readInput2(kqlFile)).trim() : stringFlag(args, "kql");
       const presetName = stringFlag(args, "preset") ?? (kql ? void 0 : "errors");
-      if (kql && presetName)
-        throw new ToolError(EXIT.usage, "Use either --preset or a custom query, not both.");
+      if (kql && presetName) throw new ToolError(EXIT.usage, "Use either --preset or a custom query, not both.");
       const preset = presetName ? LOG_PRESETS[presetName] : void 0;
-      if (presetName && !preset)
-        throw new ToolError(EXIT.usage, `Unknown --preset "${presetName}". Use one of: ${Object.keys(LOG_PRESETS).join(", ")}.`);
+      if (presetName && !preset) throw new ToolError(EXIT.usage, `Unknown --preset "${presetName}". Use one of: ${Object.keys(LOG_PRESETS).join(", ")}.`);
       const since = durationFlag(args, "since", "1h");
       const top = intFlag(args, "top", 50, 500);
       const componentId = await findAppInsights(client, app, stringFlag(args, "app-insights"));
@@ -2480,16 +2288,18 @@ var readCommands = [
       const from = new Date(now().getTime() - since.ms).toISOString();
       const filter = encodeURIComponent(`eventTimestamp ge '${from}' and resourceUri eq '${app.id}'`);
       const select = encodeURIComponent("eventTimestamp,operationName,status,caller,correlationId,level");
-      const result3 = await client.arm("GET", `/subscriptions/${app.subscriptionId}/providers/Microsoft.Insights/eventtypes/management/values?$filter=${filter}&$select=${select}`, ACTIVITY_LOG_API_VERSION);
+      const result3 = await client.arm(
+        "GET",
+        `/subscriptions/${app.subscriptionId}/providers/Microsoft.Insights/eventtypes/management/values?$filter=${filter}&$select=${select}`,
+        ACTIVITY_LOG_API_VERSION
+      );
       const latest2 = /* @__PURE__ */ new Map();
       const includeAll = boolFlag(args, "all");
       for (const event of result3.value) {
-        if (!includeAll && isNoise(event.operationName?.value))
-          continue;
+        if (!includeAll && isNoise(event.operationName?.value)) continue;
         const key = `${event.correlationId ?? event.eventTimestamp}|${event.operationName?.value ?? ""}`;
         const seen = latest2.get(key);
-        if (!seen || seen.eventTimestamp < event.eventTimestamp)
-          latest2.set(key, event);
+        if (!seen || seen.eventTimestamp < event.eventTimestamp) latest2.set(key, event);
       }
       const rows = [...latest2.values()].sort((a, b) => b.eventTimestamp.localeCompare(a.eventTimestamp)).slice(0, top).map((event) => ({ time: event.eventTimestamp, operation: event.operationName?.localizedValue ?? event.operationName?.value, status: event.status?.value, caller: event.caller, level: event.level }));
       const failures = rows.filter((row) => row.status === "Failed");
@@ -2502,7 +2312,7 @@ var readCommands = [
   }
 ];
 
-// lib/tools/app/commands/monitor.js
+// src/tools/app/commands/monitor.ts
 var METRICS_API_VERSION = "2023-10-01";
 var RESOURCE_HEALTH_API_VERSION = "2022-10-01";
 var INTERVALS = ["PT1M", "PT5M", "PT15M", "PT30M", "PT1H", "PT6H", "PT12H", "P1D"];
@@ -2513,14 +2323,10 @@ var CLASSIC_DEFAULTS = ["FunctionExecutionCount", "FunctionExecutionUnits", "Htt
 var FLEX_INSTANCE_METRIC = "automatic scaling instance count";
 function autoInterval(ms) {
   const hours = ms / 36e5;
-  if (hours <= 1)
-    return "PT1M";
-  if (hours <= 6)
-    return "PT5M";
-  if (hours <= 48)
-    return "PT1H";
-  if (hours <= 24 * 7)
-    return "PT6H";
+  if (hours <= 1) return "PT1M";
+  if (hours <= 6) return "PT5M";
+  if (hours <= 48) return "PT1H";
+  if (hours <= 24 * 7) return "PT6H";
   return "P1D";
 }
 function aggregationKey(primary) {
@@ -2538,8 +2344,7 @@ function aggregationKey(primary) {
   }
 }
 function windowValue(key, data, values) {
-  if (!values.length)
-    return null;
+  if (!values.length) return null;
   const sum = (items) => items.reduce((total, item) => total + item, 0);
   switch (key) {
     case "total":
@@ -2567,8 +2372,7 @@ function summarize(series, definition, interval) {
   const points = withValue.map((point) => ({ time: point.timeStamp, value: point[key] }));
   const maxima = data.map((point) => point.maximum).filter((value2) => typeof value2 === "number");
   let value = windowValue(key, withValue, points.map((point) => point.value));
-  if (value !== null)
-    value = Math.round(value * 1e3) / 1e3;
+  if (value !== null) value = Math.round(value * 1e3) / 1e3;
   const failed = series.errorCode && series.errorCode.toLowerCase() !== "success";
   return {
     name: series.name.value,
@@ -2602,8 +2406,7 @@ async function requestCounts(client, app, timespan) {
   const role = roleName(app).replace(/'/g, "");
   const query2 = `requests | where cloud_RoleName =~ '${role}' | summarize requests=sum(itemCount), failed=sumif(itemCount, success == false), http5xx=sumif(itemCount, toint(resultCode) >= 500 and toint(resultCode) < 600)`;
   const result3 = await client.request("POST", `${LOGS_ENDPOINT}/v1${componentId}/query`, LOGS_RESOURCE, { body: { query: query2, timespan }, idempotent: true });
-  if (result3.error)
-    throw new Error(`Application Insights returned ${result3.error.code ?? "an error"}; counts would be incomplete.`);
+  if (result3.error) throw new Error(`Application Insights returned ${result3.error.code ?? "an error"}; counts would be incomplete.`);
   const table = result3.tables?.[0];
   const row = table?.rows[0] ?? [];
   const count = (name) => {
@@ -2647,8 +2450,7 @@ var monitorCommands = [
         names = defaults.filter((name) => byName.has(name.toLowerCase())).map((name) => byName.get(name.toLowerCase()).name.value);
         if (kind === "flex-consumption") {
           const instances = definitions.find((item) => item.name.localizedValue?.toLowerCase() === FLEX_INSTANCE_METRIC);
-          if (instances)
-            names.push(instances.name.value);
+          if (instances) names.push(instances.name.value);
         }
       }
       if (!names.length) {
@@ -2732,8 +2534,7 @@ var monitorCommands = [
       const history = current ? await tryRead(() => client.arm("GET", base, RESOURCE_HEALTH_API_VERSION)) : void 0;
       const state = site.properties.state ?? "Unknown";
       const findings = [];
-      if (state.toLowerCase() === "stopped")
-        findings.push({ severity: "warning", code: "AppStopped", message: `${app.label} is stopped; no trigger runs.`, fix: "Start it (R1, operate playbook) if this is not intended." });
+      if (state.toLowerCase() === "stopped") findings.push({ severity: "warning", code: "AppStopped", message: `${app.label} is stopped; no trigger runs.`, fix: "Start it (R1, operate playbook) if this is not intended." });
       const availability = current?.properties ? { state: current.properties.availabilityState ?? "Unknown", summary: current.properties.summary, reason: current.properties.reasonType, since: eventTime(current), reported: current.properties.reportedTime, resourceId: app.siteId, scope: app.slot ? "parent-site" : "site" } : null;
       if (!availability) {
         findings.push({ severity: "info", code: "ResourceHealthUnreadable", message: "Resource Health could not be read (no access, or not reported for this resource).", fix: "Use `host status` and `logs query` instead." });
@@ -2764,7 +2565,7 @@ var monitorCommands = [
   }
 ];
 
-// lib/tools/app/commands/delete.js
+// src/tools/app/commands/delete.ts
 var RESOURCES_API_VERSION = "2021-04-01";
 async function groupTarget(context, name, subscription) {
   validateScope({ resourceGroup: name, subscription });
@@ -2774,14 +2575,12 @@ async function groupTarget(context, name, subscription) {
       const group = await context.client.arm("GET", id, RESOURCES_API_VERSION);
       return { subscriptionId: subscription, name: group.name, id };
     } catch (error) {
-      if (error instanceof AzureError && error.httpStatus === 404)
-        throw missingGroup(name);
+      if (error instanceof AzureError && error.httpStatus === 404) throw missingGroup(name);
       throw error;
     }
   }
   const rows = await queryGraph(context.client, `resourcecontainers | where type =~ 'microsoft.resources/subscriptions/resourcegroups' and name =~ '${name}' | project id, name, resourceGroup, subscriptionId`);
-  if (!rows.length)
-    throw missingGroup(name);
+  if (!rows.length) throw missingGroup(name);
   if (rows.length > 1) {
     throw new ToolError(EXIT.usage, `Resource group "${name}" exists in ${rows.length} subscriptions. Pass --subscription.`, { data: rows.map((row) => row.subscriptionId) });
   }
@@ -2855,14 +2654,12 @@ var deleteCommands = [
       try {
         accepted = await context.client.send("DELETE", `${ARM_ENDPOINT}${step2.url}`, ARM_RESOURCE);
       } catch (error) {
-        if (isOutcomeUnknown(error))
-          throw outcomeUnknown(error, step2.action, `group delete --resource-group ${group.name} --subscription ${group.subscriptionId}`);
+        if (isOutcomeUnknown(error)) throw outcomeUnknown(error, step2.action, `group delete --resource-group ${group.name} --subscription ${group.subscriptionId}`);
         throw error;
       }
       const result3 = await context.client.poll(accepted, ARM_RESOURCE, waitSeconds * 1e3);
       const data = { deleted: result3.done && result3.status === "Succeeded", resourceGroup: group.name, subscriptionId: group.subscriptionId, resources: resources.length };
-      if (data.deleted)
-        return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted.`, data };
+      if (data.deleted) return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted.`, data };
       if (!result3.done) {
         return {
           summary: `Deletion of ${group.name} was accepted and is still running after ${waitSeconds}s.`,
@@ -2875,13 +2672,13 @@ var deleteCommands = [
   }
 ];
 
-// lib/tools/app/commands/deploy.js
+// src/tools/app/commands/deploy.ts
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync5, mkdirSync as mkdirSync2, mkdtempSync, readdirSync as readdirSync4, readFileSync as readFileSync5, rmSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join5, resolve as resolve3 } from "node:path";
 
-// lib/tools/app/project.js
+// src/tools/app/project.ts
 import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { join as join3 } from "node:path";
 var RUNTIME_LANGUAGE = {
@@ -2904,8 +2701,7 @@ var MARKERS = [
 function normalizeLanguage(value) {
   const key = value.toLowerCase();
   const aliases = { typescript: "node", ts: "node", javascript: "node", js: "node", nodejs: "node", csharp: "dotnet", "c#": "dotnet", "dotnet-isolated": "dotnet", py: "python", golang: "go", pwsh: "powershell" };
-  if (aliases[key])
-    return aliases[key];
+  if (aliases[key]) return aliases[key];
   return ["python", "node", "dotnet", "java", "go", "powershell", "custom"].find((language) => language === key);
 }
 function readJson(path) {
@@ -2918,8 +2714,7 @@ function readJson(path) {
 }
 function detectProject(dir) {
   const info = { dir, functionsProject: false, evidence: [] };
-  if (!existsSync2(dir))
-    return info;
+  if (!existsSync2(dir)) return info;
   const host = existsSync2(join3(dir, "host.json")) ? readJson(join3(dir, "host.json")) ?? {} : void 0;
   if (host) {
     info.functionsProject = true;
@@ -2956,13 +2751,12 @@ function compareVersions(a, b) {
   const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
     const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0)
-      return diff;
+    if (diff !== 0) return diff;
   }
   return 0;
 }
 
-// lib/tools/app/zip.js
+// src/tools/app/zip.ts
 var END_SIGNATURE = 101010256;
 var CENTRAL_SIGNATURE = 33639248;
 var LOCAL_SIGNATURE = 67324752;
@@ -2979,16 +2773,13 @@ function readZip(zip) {
       break;
     }
   }
-  if (end < 0)
-    fail("no end of central directory record.");
+  if (end < 0) fail("no end of central directory record.");
   const count = zip.readUInt16LE(end + 10);
   let position = zip.readUInt32LE(end + 16);
-  if (count === 65535 || position === 4294967295)
-    fail("ZIP64 is not supported.");
+  if (count === 65535 || position === 4294967295) fail("ZIP64 is not supported.");
   const entries = [];
   for (let i = 0; i < count; i++) {
-    if (position + 46 > zip.length || zip.readUInt32LE(position) !== CENTRAL_SIGNATURE)
-      fail("broken central directory.");
+    if (position + 46 > zip.length || zip.readUInt32LE(position) !== CENTRAL_SIGNATURE) fail("broken central directory.");
     const nameLength = zip.readUInt16LE(position + 28);
     const length = 46 + nameLength + zip.readUInt16LE(position + 30) + zip.readUInt16LE(position + 32);
     entries.push({
@@ -3008,14 +2799,11 @@ function filterZip(zip, entries, keep) {
   let offset = 0;
   for (const entry of entries.filter(keep)) {
     const start = entry.offset;
-    if (zip.readUInt32LE(start) !== LOCAL_SIGNATURE)
-      fail(`broken local header for ${entry.name}.`);
+    if (zip.readUInt32LE(start) !== LOCAL_SIGNATURE) fail(`broken local header for ${entry.name}.`);
     const flags = zip.readUInt16LE(start + 6);
     let length = 30 + zip.readUInt16LE(start + 26) + zip.readUInt16LE(start + 28) + entry.compressedSize;
-    if (flags & 8)
-      length += zip.readUInt32LE(start + length) === DESCRIPTOR_SIGNATURE ? 16 : 12;
-    if (start + length > zip.length)
-      fail(`${entry.name} runs past the end of the archive.`);
+    if (flags & 8) length += zip.readUInt32LE(start + length) === DESCRIPTOR_SIGNATURE ? 16 : 12;
+    if (start + length > zip.length) fail(`${entry.name} runs past the end of the archive.`);
     locals.push(zip.subarray(start, start + length));
     const record = Buffer.from(entry.record);
     record.writeUInt32LE(offset, 42);
@@ -3032,12 +2820,12 @@ function filterZip(zip, entries, keep) {
   return Buffer.concat([...locals, directory, end]);
 }
 
-// lib/tools/app/commands/local.js
+// src/tools/app/commands/local.ts
 import { createHash } from "node:crypto";
 import { existsSync as existsSync4, mkdirSync, readdirSync as readdirSync3, readFileSync as readFileSync4, statSync as statSync2, writeFileSync } from "node:fs";
 import { extname, join as join4, resolve as resolve2 } from "node:path";
 
-// lib/tools/app/local/exec.js
+// src/tools/app/local/exec.ts
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync as existsSync3 } from "node:fs";
 import { request } from "node:http";
@@ -3060,8 +2848,7 @@ function resolveExecutable(command, platform, env, exists = existsSync3) {
   for (const directory of path.split(windows ? ";" : delimiter).filter(Boolean)) {
     for (const extension of extensions) {
       const candidate = joinPath(directory, `${command}${extension}`);
-      if (exists(candidate))
-        return candidate;
+      if (exists(candidate)) return candidate;
     }
   }
   return null;
@@ -3071,11 +2858,9 @@ function orderExtensions(extensions) {
   return [...lower.filter((extension) => NATIVE_FIRST.includes(extension)), ...lower.filter((extension) => !NATIVE_FIRST.includes(extension))];
 }
 function buildInvocation(file, args, platform) {
-  if (platform !== "win32" || !/\.(?:cmd|bat)$/i.test(file))
-    return { file, args: [...args], verbatim: false };
+  if (platform !== "win32" || !/\.(?:cmd|bat)$/i.test(file)) return { file, args: [...args], verbatim: false };
   const unsafe = args.findIndex((argument) => UNSAFE_FOR_CMD.test(argument));
-  if (unsafe !== -1)
-    throw new Error(`Argument ${unsafe + 1} contains a character that cmd.exe interprets (" % ^ & | < > ! or a line break).`);
+  if (unsafe !== -1) throw new Error(`Argument ${unsafe + 1} contains a character that cmd.exe interprets (" % ^ & | < > ! or a line break).`);
   const quoted = args.map((argument) => argument === "" || /\s/.test(argument) ? `"${argument}"` : argument);
   return { file: "cmd.exe", args: ["/d", "/s", "/c", `"${[`"${file}"`, ...quoted].join(" ")}"`], verbatim: true };
 }
@@ -3083,8 +2868,7 @@ function createRunner(environment, platform) {
   return (command, args, options = {}) => new Promise((resolve7) => {
     const env = options.env ?? environment;
     const file = resolveExecutable(command, platform, env);
-    if (!file)
-      return resolve7({ code: null, stdout: "", stderr: "", notFound: true, timedOut: false });
+    if (!file) return resolve7({ code: null, stdout: "", stderr: "", notFound: true, timedOut: false });
     let invocation;
     try {
       invocation = buildInvocation(file, args, platform);
@@ -3125,8 +2909,7 @@ function createStarter(environment, platform) {
   return (command, args, options) => {
     const env = options.env ?? environment;
     const file = resolveExecutable(command, platform, env);
-    if (!file)
-      return null;
+    if (!file) return null;
     const invocation = buildInvocation(file, args, platform);
     const child = spawn(invocation.file, invocation.args, {
       cwd: options.cwd,
@@ -3170,18 +2953,14 @@ ${error.message}`;
       },
       stop: async () => {
         const pid = child.pid;
-        if (pid === void 0)
-          return;
+        if (pid === void 0) return;
         if (platform === "win32") {
-          if (exit === void 0)
-            spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+          if (exit === void 0) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
         } else if (signalGroup(pid, "SIGTERM")) {
           await Promise.race([exited, delay(STOP_GRACE_MS)]);
           const deadline = Date.now() + STOP_GRACE_MS;
-          while (signalGroup(pid, 0) && Date.now() < deadline)
-            await delay(100);
-          if (signalGroup(pid, 0))
-            signalGroup(pid, "SIGKILL");
+          while (signalGroup(pid, 0) && Date.now() < deadline) await delay(100);
+          if (signalGroup(pid, 0)) signalGroup(pid, "SIGKILL");
         }
         await Promise.race([exited, delay(STOP_GRACE_MS)]);
         closePipes();
@@ -3204,13 +2983,11 @@ function signalGroup(pid, signal) {
 }
 var loopbackRequest = (url, options = {}) => new Promise((resolvePromise) => {
   const target = new URL(url);
-  if (target.protocol !== "http:")
-    return resolvePromise(null);
+  if (target.protocol !== "http:") return resolvePromise(null);
   const timeoutMs = options.timeoutMs ?? 1e4;
   let settled = false;
   const resolve7 = (value) => {
-    if (settled)
-      return;
+    if (settled) return;
     settled = true;
     clearTimeout(deadline);
     resolvePromise(value);
@@ -3228,14 +3005,12 @@ var loopbackRequest = (url, options = {}) => new Promise((resolvePromise) => {
     let text = "";
     response.setEncoding("utf-8");
     response.on("data", (chunk) => {
-      if (text.length < OUTPUT_LIMIT)
-        text += chunk;
+      if (text.length < OUTPUT_LIMIT) text += chunk;
     });
     response.on("end", () => {
       const headers = {};
       for (const [name, value] of Object.entries(response.headers)) {
-        if (value !== void 0)
-          headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+        if (value !== void 0) headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
       }
       resolve7({ status: response.statusCode ?? 0, headers, body: text });
     });
@@ -3249,8 +3024,7 @@ var loopbackRequest = (url, options = {}) => new Promise((resolvePromise) => {
   deadline.unref();
   outgoing.on("timeout", () => outgoing.destroy());
   outgoing.on("error", () => resolve7(null));
-  if (body !== void 0)
-    outgoing.write(body);
+  if (body !== void 0) outgoing.write(body);
   outgoing.end();
 });
 function portInUse(port) {
@@ -3292,7 +3066,7 @@ function withPath(env, platform, folders) {
   return { ...env, [key]: [...folders, env[key] ?? ""].filter(Boolean).join(platform === "win32" ? ";" : ":") };
 }
 
-// lib/tools/app/commands/local.js
+// src/tools/app/commands/local.ts
 var AZURITE_PORTS = { blob: 1e4, queue: 10001, table: 10002 };
 var AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite";
 var STATE_DIR = ".azure-functions";
@@ -3320,13 +3094,11 @@ function readJson2(path) {
   }
 }
 function findFunctionDir(root) {
-  if (existsSync4(join4(root, "host.json")))
-    return root;
+  if (existsSync4(join4(root, "host.json"))) return root;
   const yaml = existsSync4(join4(root, "azure.yaml")) ? readFileSync4(join4(root, "azure.yaml"), "utf-8") : "";
   for (const match of yaml.matchAll(/^\s+project:\s*["']?([^"'\s#]+)/gm)) {
     const candidate = resolve2(root, match[1]);
-    if (existsSync4(join4(candidate, "host.json")))
-      return candidate;
+    if (existsSync4(join4(candidate, "host.json"))) return candidate;
   }
   const children = safeList(root).filter((name) => !SKIPPED.has(name) && existsSync4(join4(root, name, "host.json")));
   return children.length === 1 ? join4(root, children[0]) : void 0;
@@ -3342,26 +3114,21 @@ function scanTriggers(dir) {
   const found = /* @__PURE__ */ new Set();
   let files = 0;
   const walk2 = (folder, depth) => {
-    if (depth > 5 || files > 1e3)
-      return;
+    if (depth > 5 || files > 1e3) return;
     for (const name of safeList(folder)) {
       const path = join4(folder, name);
-      if (SKIPPED.has(name))
-        continue;
+      if (SKIPPED.has(name)) continue;
       let stats;
       try {
         stats = statSync2(path);
       } catch {
         continue;
       }
-      if (stats.isDirectory())
-        walk2(path, depth + 1);
+      if (stats.isDirectory()) walk2(path, depth + 1);
       else if (SOURCE_EXTENSIONS.has(extname(name).toLowerCase()) && stats.size < 1e6 && name !== "local.settings.json") {
         files++;
         const text = readFileSync4(path, "utf-8");
-        for (const [kind, pattern] of TRIGGERS)
-          if (pattern.test(text))
-            found.add(kind);
+        for (const [kind, pattern] of TRIGGERS) if (pattern.test(text)) found.add(kind);
       }
     }
   };
@@ -3371,8 +3138,7 @@ function scanTriggers(dir) {
 function ensureStateDir(dir) {
   const state = join4(dir, STATE_DIR);
   mkdirSync(state, { recursive: true });
-  if (!existsSync4(join4(state, ".gitignore")))
-    writeFileSync(join4(state, ".gitignore"), "*\n");
+  if (!existsSync4(join4(state, ".gitignore"))) writeFileSync(join4(state, ".gitignore"), "*\n");
   return state;
 }
 function tail(text) {
@@ -3380,28 +3146,23 @@ function tail(text) {
 }
 function hashFiles(dir, files) {
   const hash = createHash("sha256");
-  for (const file of files)
-    hash.update(`${file}\0${existsSync4(join4(dir, file)) ? readFileSync4(join4(dir, file)) : ""}\0`);
+  for (const file of files) hash.update(`${file}\0${existsSync4(join4(dir, file)) ? readFileSync4(join4(dir, file)) : ""}\0`);
   return hash.digest("hex");
 }
 function ensureSettings(dir, language) {
   const path = join4(dir, "local.settings.json");
   const existing = readJson2(path);
-  if (existing)
-    return { created: false, values: existing.Values ?? {} };
+  if (existing) return { created: false, values: existing.Values ?? {} };
   const values = { FUNCTIONS_WORKER_RUNTIME: WORKER_RUNTIME[language] ?? language, AzureWebJobsStorage: "UseDevelopmentStorage=true" };
-  if (language === "go")
-    values.FUNCTIONS_CLI_NATIVE_LANGUAGE = "go";
+  if (language === "go") values.FUNCTIONS_CLI_NATIVE_LANGUAGE = "go";
   writeFileSync(path, `${JSON.stringify({ IsEncrypted: false, Values: values }, null, 2)}
 `, { flag: "wx" });
   return { created: true, values };
 }
 function requiredServices(triggers) {
   const services = /* @__PURE__ */ new Set(["blob"]);
-  if (triggers.some((kind) => kind === "queue" || kind === "blob" || kind === "durable"))
-    services.add("queue");
-  if (triggers.includes("durable"))
-    services.add("table");
+  if (triggers.some((kind) => kind === "queue" || kind === "blob" || kind === "durable")) services.add("queue");
+  if (triggers.includes("durable")) services.add("table");
   return [...services];
 }
 async function probeAzurite(deps, required) {
@@ -3413,10 +3174,8 @@ async function probeAzurite(deps, required) {
     return answer !== null && answer !== void 0 && !/azurite/i.test(answer.headers.server ?? "");
   });
   const missing = required.filter((service) => !byService.get(service));
-  if (foreign.length)
-    return { state: "conflict", missing, foreign };
-  if (!missing.length)
-    return { state: "running", missing, foreign };
+  if (foreign.length) return { state: "conflict", missing, foreign };
+  if (!missing.length) return { state: "running", missing, foreign };
   return { state: answers.every((answer) => !answer) ? "not-running" : "incomplete", missing, foreign };
 }
 async function startAzurite(run, required) {
@@ -3439,8 +3198,7 @@ async function startAzurite(run, required) {
     }, release: () => void 0 };
   }
   for (let attempt = 0; attempt < 60; attempt++) {
-    if ((await probeAzurite(deps, required)).state === "running")
-      return;
+    if ((await probeAzurite(deps, required)).state === "running") return;
     await run.context.sleep(POLL_MS2);
   }
   throw new ToolError(EXIT.precheck, "Azurite started but did not answer within 60 seconds.", {
@@ -3457,17 +3215,14 @@ async function prepareStorage(run, args, values, triggers) {
       findings: [{ severity: "error", code: "StorageNotConfigured", message: `${storageTriggers.join(", ")} triggers need AzureWebJobsStorage.`, fix: 'Set "AzureWebJobsStorage": "UseDevelopmentStorage=true" in local.settings.json, then rerun with --start-azurite.' }]
     });
   }
-  if (connection !== "azurite")
-    return { connection, need, azurite: "not-needed" };
+  if (connection !== "azurite") return { connection, need, azurite: "not-needed" };
   const required = requiredServices(triggers);
   const probe2 = await probeAzurite(run.deps, required);
   const blocking = need === "required";
-  if (probe2.state === "running")
-    return { connection, need, azurite: "running" };
+  if (probe2.state === "running") return { connection, need, azurite: "running" };
   if (probe2.state === "conflict" || probe2.state === "incomplete") {
     const finding = probe2.state === "conflict" ? { severity: blocking ? "error" : "warning", code: "AzuritePortConflict", message: `Another program answers on port ${probe2.foreign.map((service) => AZURITE_PORTS[service]).join(", ")}.`, fix: "Stop that program, or point AzureWebJobsStorage at a running Azurite." } : { severity: blocking ? "error" : "warning", code: "AzuriteIncomplete", message: `Azurite is running without the ${probe2.missing.join(", ")} service.`, fix: "Restart Azurite with all services (`azurite`, not `azurite-blob`)." };
-    if (blocking)
-      throw new ToolError(EXIT.precheck, finding.message, { findings: [finding] });
+    if (blocking) throw new ToolError(EXIT.precheck, finding.message, { findings: [finding] });
     run.findings.push(finding);
     return { connection, need, azurite: probe2.state };
   }
@@ -3501,28 +3256,24 @@ async function step(run, steps, command, args, env) {
 async function install(run, language, skip, steps) {
   const { deps, dir } = run;
   let env = deps.env;
-  if (language === "go")
-    env = { ...env, FUNCTIONS_CLI_NATIVE_LANGUAGE: "go" };
+  if (language === "go") env = { ...env, FUNCTIONS_CLI_NATIVE_LANGUAGE: "go" };
   if (language === "python") {
     const bin = join4(dir, ".venv", deps.platform === "win32" ? "Scripts" : "bin");
     const python = join4(bin, deps.platform === "win32" ? "python.exe" : "python");
     env = { ...withPath(env, deps.platform, [bin]), VIRTUAL_ENV: join4(dir, ".venv"), languageWorkers__python__defaultExecutablePath: python };
   }
   const inputs = language === "python" ? ["requirements.txt"] : language === "node" ? ["package.json", "package-lock.json"] : [];
-  if (skip || !inputs.length || !existsSync4(join4(dir, inputs[0])))
-    return { env, skipped: true };
+  if (skip || !inputs.length || !existsSync4(join4(dir, inputs[0]))) return { env, skipped: true };
   const marker = join4(dir, STATE_DIR, "local-install.json");
   const hash = hashFiles(dir, inputs);
   const installed = language === "python" ? existsSync4(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync4(join4(dir, "node_modules"));
-  if (installed && readJson2(marker)?.hash === hash)
-    return { env, skipped: true };
+  if (installed && readJson2(marker)?.hash === hash) return { env, skipped: true };
   if (language === "python") {
     const python = String(env.languageWorkers__python__defaultExecutablePath);
     const hasVenv = existsSync4(python);
     const uv = await deps.run("uv", ["--version"], { cwd: dir });
     if (!uv.notFound && uv.code === 0) {
-      if (!hasVenv)
-        await step(run, steps, "uv", ["venv", ".venv"]);
+      if (!hasVenv) await step(run, steps, "uv", ["venv", ".venv"]);
       await step(run, steps, "uv", ["pip", "install", "--python", python, "-r", "requirements.txt"]);
     } else {
       if (!hasVenv) {
@@ -3534,8 +3285,7 @@ async function install(run, language, skip, steps) {
   } else {
     await step(run, steps, "npm", ["install"]);
     const scripts = readJson2(join4(dir, "package.json"))?.scripts;
-    if (scripts?.build)
-      await step(run, steps, "npm", ["run", "build"]);
+    if (scripts?.build) await step(run, steps, "npm", ["run", "build"]);
   }
   writeFileSync(join4(ensureStateDir(dir), "local-install.json"), `${JSON.stringify({ language, hash }, null, 2)}
 `);
@@ -3553,8 +3303,7 @@ async function waitForHost(run, port, timeoutSeconds) {
     }
     const response = await run.deps.http(`http://127.0.0.1:${port}/admin/host/status`, { timeoutMs: 2e3 });
     state = parseState(response) ?? state;
-    if (state === "Running")
-      return state;
+    if (state === "Running") return state;
     await run.context.sleep(POLL_MS2);
   }
   throw new ToolError(EXIT.failed, `The Functions host did not reach Running within ${timeoutSeconds} seconds (last state: ${state}).`, {
@@ -3563,8 +3312,7 @@ async function waitForHost(run, port, timeoutSeconds) {
   });
 }
 function parseState(response) {
-  if (response?.status !== 200)
-    return void 0;
+  if (response?.status !== 200) return void 0;
   try {
     const state = JSON.parse(response.body).state;
     return typeof state === "string" ? state : void 0;
@@ -3578,8 +3326,7 @@ async function readIndex(run, port) {
     if (response?.status === 200) {
       try {
         const list = JSON.parse(response.body);
-        if (Array.isArray(list) && list.length)
-          return list;
+        if (Array.isArray(list) && list.length) return list;
       } catch {
       }
     }
@@ -3647,14 +3394,11 @@ async function verify(args, context) {
     hostOutput: void 0,
     cleanup: { host: "not-started", azurite: "not-started" }
   };
-  if (settings.created)
-    run.findings.push({ severity: "info", code: "LocalSettingsCreated", message: "Created local.settings.json with development storage.", fix: "Add app settings your code reads to Values. Do not commit this file." });
+  if (settings.created) run.findings.push({ severity: "info", code: "LocalSettingsCreated", message: "Created local.settings.json with development storage.", fix: "Add app settings your code reads to Values. Do not commit this file." });
   try {
     await requireCommand(run, "func", ["--version"], "CoreToolsMissing", "Install Azure Functions Core Tools 4.x (`env check` shows the command).");
-    if (language === "go")
-      await requireCommand(run, "go", ["version"], "GoMissing", "Install Go 1.24 or later from https://go.dev/dl/.");
-    if (language === "dotnet")
-      await requireCommand(run, "dotnet", ["--version"], "DotnetMissing", "Install the .NET SDK your project targets.");
+    if (language === "go") await requireCommand(run, "go", ["version"], "GoMissing", "Install Go 1.24 or later from https://go.dev/dl/.");
+    if (language === "dotnet") await requireCommand(run, "dotnet", ["--version"], "DotnetMissing", "Install the .NET SDK your project targets.");
     data.storage = await prepareStorage(run, args, settings.values, triggers);
     data.install.skipped = false;
     const installed = await install(run, language, boolFlag(args, "no-install"), data.install.steps);
@@ -3662,8 +3406,7 @@ async function verify(args, context) {
     const requestedPort = stringFlag(args, "port");
     const port = requestedPort ? intFlag(args, "port", 7071, 65535) : await deps.portInUse(7071) ? await deps.freePort() : 7071;
     run.host = deps.start("func", ["start", "--port", String(port)], { cwd: dir, env: installed.env }) ?? void 0;
-    if (!run.host)
-      throw new ToolError(EXIT.precheck, "func is not on PATH.", { findings: [{ severity: "error", code: "CoreToolsMissing", message: "func was not found.", fix: "Install Azure Functions Core Tools 4.x." }] });
+    if (!run.host) throw new ToolError(EXIT.precheck, "func is not on PATH.", { findings: [{ severity: "error", code: "CoreToolsMissing", message: "func was not found.", fix: "Install Azure Functions Core Tools 4.x." }] });
     const state = await waitForHost(run, port, timeout);
     data.host = { port, state };
     const index = await readIndex(run, port);
@@ -3673,8 +3416,7 @@ async function verify(args, context) {
     } else {
       data.invocation = await invoke(run, port, index, stringFlag(args, "invoke"));
     }
-    if (run.findings.some((finding) => finding.severity === "error"))
-      data.hostOutput = tail(run.host.output());
+    if (run.findings.some((finding) => finding.severity === "error")) data.hostOutput = tail(run.host.output());
   } catch (error) {
     if (error instanceof ToolError) {
       const extra = error.options.data ?? {};
@@ -3686,8 +3428,7 @@ async function verify(args, context) {
   }
   await cleanup(run, args, data.cleanup);
   const failed = run.findings.some((finding) => finding.severity === "error");
-  if (failed)
-    throw new ToolError(EXIT.failed, "The host started, but the local check failed.", { data, findings: run.findings });
+  if (failed) throw new ToolError(EXIT.failed, "The host started, but the local check failed.", { data, findings: run.findings });
   return {
     summary: `Host ran on port ${data.host?.port} with ${data.functions.length} function(s)${data.invocation ? `; ${data.invocation.method} ${data.invocation.function} returned ${data.invocation.status}` : ""}. The host is stopped.`,
     data,
@@ -3725,7 +3466,7 @@ var localCommands = [
   }
 ];
 
-// lib/tools/app/commands/deploy.js
+// src/tools/app/commands/deploy.ts
 var DEPLOYER = "azure_functions_skills";
 var PACK_TIMEOUT_MS = 9e5;
 var TRACK_INTERVAL_MS = 5e3;
@@ -3777,10 +3518,8 @@ async function pack(context, dir, language, workerRuntime) {
   const out = mkdtempSync(join5(tmpdir(), "func-pack-"));
   try {
     const env = { ...context.local.env };
-    if (!workerRuntime)
-      env.FUNCTIONS_WORKER_RUNTIME = WORKER_RUNTIME[language];
-    if (language === "go")
-      env.FUNCTIONS_CLI_NATIVE_LANGUAGE = "go";
+    if (!workerRuntime) env.FUNCTIONS_WORKER_RUNTIME = WORKER_RUNTIME[language];
+    if (language === "go") env.FUNCTIONS_CLI_NATIVE_LANGUAGE = "go";
     const args = ["pack", ...language === "python" ? ["--no-build"] : [], "--output", out];
     const result3 = await context.local.run("func", args, { cwd: dir, env, timeoutMs: PACK_TIMEOUT_MS });
     const output = scrubText(`${result3.stdout}
@@ -3808,8 +3547,7 @@ async function readSite(client, app) {
     });
   }
   const host = scmHost(site);
-  if (!host)
-    throw new ToolError(EXIT.unsupported, "This app has no SCM endpoint.", { next: ["Follow `docs get authoring/deploy-code-r1-to-a-slot-r2-to-production`."] });
+  if (!host) throw new ToolError(EXIT.unsupported, "This app has no SCM endpoint.", { next: ["Follow `docs get authoring/deploy-code-r1-to-a-slot-r2-to-production`."] });
   return { site, hostingPlan, host };
 }
 function endpointOf(host, hostingPlan, remoteBuild) {
@@ -3866,8 +3604,7 @@ async function planDeploy(args, context, app) {
   const previous = await latest(client, host);
   const risk = app.slot ? "R1" : "R2";
   const pkg = { path: packagePath, bytes: zip.length, files: kept.length, sha256: packageSha256, excluded };
-  if (excluded.length)
-    findings.push({ severity: "info", code: "LocalFilesExcluded", message: `${excluded.length} local-only file(s) were left out of the package (local.settings.json, .env, caches, tool state).`, fix: "Add them to .funcignore to skip them at pack time." });
+  if (excluded.length) findings.push({ severity: "info", code: "LocalFilesExcluded", message: `${excluded.length} local-only file(s) were left out of the package (local.settings.json, .env, caches, tool state).`, fix: "Add them to .funcignore to skip them at pack time." });
   throw new ToolError(EXIT.approval, `${risk} change needs approval: deploy ${pkg.files} file(s) to ${app.label} (${hostingPlan}).`, {
     data: {
       planId,
@@ -3894,8 +3631,7 @@ function loadPlan(dir, planId, app) {
   const mismatch = (message) => new ToolError(EXIT.precheck, message, {
     findings: [{ severity: "error", code: "PlanMismatch", message, fix: `Plan again without --approve: \`deploy code ${app.ref} --dir ${dir}\`, and show the new plan to the user.` }]
   });
-  if (!existsSync5(planPath) || !existsSync5(packagePath))
-    throw mismatch("No saved deployment plan was found (it is removed after use).");
+  if (!existsSync5(planPath) || !existsSync5(packagePath)) throw mismatch("No saved deployment plan was found (it is removed after use).");
   let saved;
   try {
     saved = JSON.parse(readFileSync5(planPath, "utf-8"));
@@ -3903,12 +3639,9 @@ function loadPlan(dir, planId, app) {
     throw mismatch("The saved deployment plan is not valid JSON.");
   }
   const zip = readFileSync5(packagePath);
-  if (saved.planId !== planId)
-    throw mismatch(`--plan ${planId} is not the saved plan.`);
-  if (saved.appId.toLowerCase() !== app.id.toLowerCase())
-    throw mismatch(`The saved plan targets ${saved.appId}, not ${app.id}.`);
-  if (sha256(zip) !== saved.packageSha256 || planIdOf(saved.appId, saved.endpoint, saved.packageSha256) !== planId)
-    throw mismatch("The package or plan changed after approval.");
+  if (saved.planId !== planId) throw mismatch(`--plan ${planId} is not the saved plan.`);
+  if (saved.appId.toLowerCase() !== app.id.toLowerCase()) throw mismatch(`The saved plan targets ${saved.appId}, not ${app.id}.`);
+  if (sha256(zip) !== saved.packageSha256 || planIdOf(saved.appId, saved.endpoint, saved.packageSha256) !== planId) throw mismatch("The package or plan changed after approval.");
   return { saved, zip, planPath };
 }
 async function deploymentLog(client, host, id) {
@@ -3920,8 +3653,7 @@ async function applyDeploy(args, context, app, planId) {
   const { dir } = projectDir(args);
   const { saved, zip, planPath } = loadPlan(dir, planId, app);
   const { host } = await readSite(client, app);
-  if (!saved.endpoint.startsWith(`https://${host}/`))
-    throw new ToolError(EXIT.precheck, "The SCM host of the app changed since the plan was made.", { next: [`Plan again: \`deploy code ${app.ref} --dir ${dir}\`.`] });
+  if (!saved.endpoint.startsWith(`https://${host}/`)) throw new ToolError(EXIT.precheck, "The SCM host of the app changed since the plan was made.", { next: [`Plan again: \`deploy code ${app.ref} --dir ${dir}\`.`] });
   const waitMs = intFlag(args, "wait", 900, 1800) * 1e3;
   const previous = await latest(client, host);
   unlinkSync(planPath);
@@ -3931,13 +3663,16 @@ async function applyDeploy(args, context, app, planId) {
     const response = await client.send("POST", saved.endpoint, SCM_RESOURCE, { rawBody: zip, headers: { "Content-Type": saved.contentType }, idempotent: false });
     location = response.headers.location;
   } catch (error) {
-    if (isOutcomeUnknown(error))
-      throw outcomeUnknown(error, "Code upload", check);
+    if (isOutcomeUnknown(error)) throw outcomeUnknown(error, "Code upload", check);
     throw error;
   }
   const trackUrl = location ? new URL(location, `https://${host}`) : void 0;
   const url = trackUrl && trackUrl.host === host ? trackUrl.toString() : `https://${host}/api/deployments/latest`;
-  const tracked = await waitFor(() => tryRead(() => client.request("GET", url, SCM_RESOURCE)), (deployment2) => deployment2.id !== previous?.id && (deployment2.status === 3 || deployment2.status === 4 && deployment2.complete !== false), { sleep: context.sleep, waitMs, intervalMs: TRACK_INTERVAL_MS });
+  const tracked = await waitFor(
+    () => tryRead(() => client.request("GET", url, SCM_RESOURCE)),
+    (deployment2) => deployment2.id !== previous?.id && (deployment2.status === 3 || deployment2.status === 4 && deployment2.complete !== false),
+    { sleep: context.sleep, waitMs, intervalMs: TRACK_INTERVAL_MS }
+  );
   const deployment = tracked.value && tracked.value.id !== previous?.id ? tracked.value : void 0;
   const summary = deployment ? { id: deployment.id, status: STATUS[deployment.status] ?? String(deployment.status) } : null;
   if (!tracked.done || !deployment) {
@@ -3953,7 +3688,11 @@ async function applyDeploy(args, context, app, planId) {
       findings: [{ severity: "error", code: "DeploymentFailed", message: "The server rejected the package or the remote build failed.", fix: "Read data.log, fix the cause locally (`local verify`), then plan a new deployment." }]
     });
   }
-  const listed = await waitFor(() => tryRead(() => client.arm("GET", `${app.id}/functions`, WEB_API_VERSION)), (result3) => result3.value.length > 0, { sleep: context.sleep, waitMs: VERIFY_WAIT_MS, intervalMs: VERIFY_INTERVAL_MS });
+  const listed = await waitFor(
+    () => tryRead(() => client.arm("GET", `${app.id}/functions`, WEB_API_VERSION)),
+    (result3) => result3.value.length > 0,
+    { sleep: context.sleep, waitMs: VERIFY_WAIT_MS, intervalMs: VERIFY_INTERVAL_MS }
+  );
   const functions = (listed.value?.value ?? []).map((fn) => fn.name.split("/").pop() ?? fn.name);
   if (!functions.length) {
     throw new ToolError(EXIT.failed, `Deployment ${deployment.id} succeeded, but the host lists no functions after ${VERIFY_WAIT_MS / 1e3}s.`, {
@@ -3970,10 +3709,8 @@ async function applyDeploy(args, context, app, planId) {
 async function deployCode(args, context) {
   const planId = stringFlag(args, "plan");
   const approved = boolFlag(args, "approve");
-  if (approved && !planId)
-    throw new ToolError(EXIT.usage, "--approve needs --plan <planId> from the plan output.", { next: ["Run `deploy code --app <app> --dir <dir>` first to get a plan."] });
-  if (planId && !approved)
-    throw new ToolError(EXIT.usage, "--plan is only used together with --approve.");
+  if (approved && !planId) throw new ToolError(EXIT.usage, "--approve needs --plan <planId> from the plan output.", { next: ["Run `deploy code --app <app> --dir <dir>` first to get a plan."] });
+  if (planId && !approved) throw new ToolError(EXIT.usage, "--plan is only used together with --approve.");
   const app = await appTarget(context.client, args);
   return planId ? applyDeploy(args, context, app, planId) : planDeploy(args, context, app);
 }
@@ -3992,13 +3729,13 @@ var deployCommands = [
   }
 ];
 
-// lib/tools/app/commands/docs.js
+// src/tools/app/commands/docs.ts
 import { join as join8 } from "node:path";
 
-// lib/tools/app/api.js
+// src/tools/app/api.ts
 import { existsSync as existsSync7, readFileSync as readFileSync7 } from "node:fs";
 
-// lib/tools/app/docs.js
+// src/tools/app/docs.ts
 import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync6, statSync as statSync3 } from "node:fs";
 import { join as join6, relative as relative2 } from "node:path";
 function slugify(title) {
@@ -4011,17 +3748,14 @@ function parseDoc(id, markdown) {
   let current;
   let inFence = false;
   const flush = () => {
-    if (!current)
-      return;
+    if (!current) return;
     let slug = slugify(current.title) || "section";
     let suffix = 2;
-    while (sections.some((section) => section.id === `${id}/${slug}`))
-      slug = `${slugify(current.title)}-${suffix++}`;
+    while (sections.some((section) => section.id === `${id}/${slug}`)) slug = `${slugify(current.title)}-${suffix++}`;
     sections.push({ id: `${id}/${slug}`, file: id, title: current.title, content: current.lines.join("\n").trim() });
   };
   for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line))
-      inFence = !inFence;
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
     if (!inFence && /^# /.test(line) && title === id) {
       title = line.slice(2).trim();
       continue;
@@ -4044,8 +3778,7 @@ function loadDocs(root) {
   const walk2 = (dir) => {
     for (const entry of readdirSync5(dir).sort()) {
       const full = join6(dir, entry);
-      if (statSync3(full).isDirectory())
-        walk2(full);
+      if (statSync3(full).isDirectory()) walk2(full);
       else if (entry.endsWith(".md")) {
         const id = relative2(root, full).replaceAll("\\", "/").replace(/\.md$/, "").toLowerCase();
         files.push(parseDoc(id, readFileSync6(full, "utf-8")));
@@ -4058,11 +3791,9 @@ function loadDocs(root) {
 function findDoc(docs, id) {
   const wanted = id.toLowerCase().replace(/\.md$/, "").replace(/^\/+/, "");
   for (const file of docs) {
-    if (file.id === wanted)
-      return file;
+    if (file.id === wanted) return file;
     const section = file.sections.find((candidate) => candidate.id === wanted);
-    if (section)
-      return section;
+    if (section) return section;
   }
   return void 0;
 }
@@ -4071,8 +3802,7 @@ function tokenize(text) {
 }
 function searchDocs(docs, query2, limit) {
   const terms = [...new Set(tokenize(query2))];
-  if (terms.length === 0)
-    return [];
+  if (terms.length === 0) return [];
   const hits = [];
   for (const section of docs.flatMap((file) => file.sections)) {
     const title = section.title.toLowerCase();
@@ -4082,12 +3812,10 @@ function searchDocs(docs, query2, limit) {
     for (const term of terms) {
       const inTitle = title.includes(term);
       const occurrences = Math.min(countOccurrences(body, term), 10);
-      if (inTitle || occurrences > 0)
-        matched++;
+      if (inTitle || occurrences > 0) matched++;
       score += (inTitle ? 5 : 0) + occurrences;
     }
-    if (score === 0)
-      continue;
+    if (score === 0) continue;
     score *= matched / terms.length;
     hits.push({ id: section.id, title: section.title, score: Math.round(score * 10) / 10, snippet: snippet(section.content, terms) });
   }
@@ -4095,8 +3823,7 @@ function searchDocs(docs, query2, limit) {
 }
 function countOccurrences(text, term) {
   let count = 0;
-  for (let index = text.indexOf(term); index !== -1; index = text.indexOf(term, index + term.length))
-    count++;
+  for (let index = text.indexOf(term); index !== -1; index = text.indexOf(term, index + term.length)) count++;
   return count;
 }
 function snippet(content, terms) {
@@ -4106,10 +3833,9 @@ function snippet(content, terms) {
   return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
 }
 
-// lib/tools/app/api.js
+// src/tools/app/api.ts
 function loadApiIndex(path) {
-  if (!existsSync7(path))
-    throw new ToolError(EXIT.failed, `API index not found at ${path}. Reinstall the azure-functions-skills plugin.`);
+  if (!existsSync7(path)) throw new ToolError(EXIT.failed, `API index not found at ${path}. Reinstall the azure-functions-skills plugin.`);
   return JSON.parse(readFileSync7(path, "utf-8"));
 }
 var SYNONYMS = {
@@ -4132,13 +3858,11 @@ function expandTerms(query2) {
 }
 function findOperations(index, query2, options) {
   const groups = expandTerms(query2);
-  if (groups.length === 0)
-    return [];
+  if (groups.length === 0) return [];
   const method = options.method?.toUpperCase();
   const hits = [];
   for (const operation of index.operations) {
-    if (method && operation.method !== method)
-      continue;
+    if (method && operation.method !== method) continue;
     const idTerms = new Set(tokenize(operation.id));
     const pathText = operation.path.replace(/\{[^}]+\}/g, "").toLowerCase();
     const summary = operation.summary.toLowerCase();
@@ -4146,19 +3870,17 @@ function findOperations(index, query2, options) {
     let matched = 0;
     for (const group of groups) {
       const groupScore = Math.max(...group.map((term) => (idTerms.has(term) ? 4 : 0) + (pathText.includes(term) ? 2 : 0) + (summary.includes(term) ? 1 : 0)));
-      if (groupScore > 0)
-        matched++;
+      if (groupScore > 0) matched++;
       score += groupScore;
     }
-    if (matched === 0)
-      continue;
+    if (matched === 0) continue;
     score = score * (matched / groups.length) - operation.path.length / 1e3;
     hits.push({ ...operation, score: Math.round(score * 100) / 100 });
   }
   return hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, options.limit);
 }
 
-// lib/tools/app/learn.js
+// src/tools/app/learn.ts
 import { existsSync as existsSync8, readFileSync as readFileSync8 } from "node:fs";
 import { join as join7 } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -4204,10 +3926,8 @@ var cache = /* @__PURE__ */ new Map();
 function loadLearnIndex(assetsDir2) {
   const path = join7(assetsDir2, LEARN_INDEX_FILE);
   const cached = cache.get(path);
-  if (cached)
-    return cached;
-  if (!assetsDir2 || !existsSync8(path))
-    return void 0;
+  if (cached) return cached;
+  if (!assetsDir2 || !existsSync8(path)) return void 0;
   const index = JSON.parse(gunzipSync(readFileSync8(path)).toString("utf-8"));
   cache.set(path, index);
   return index;
@@ -4216,14 +3936,12 @@ function normalizeFilter(filter) {
   const result3 = {};
   if (filter.lang) {
     const lang = LANGUAGES2[filter.lang.toLowerCase()];
-    if (!lang)
-      throw new ToolError(EXIT.usage, `Unknown --lang "${filter.lang}". Use one of: csharp, javascript, typescript, python, java, powershell, go.`);
+    if (!lang) throw new ToolError(EXIT.usage, `Unknown --lang "${filter.lang}". Use one of: csharp, javascript, typescript, python, java, powershell, go.`);
     result3.lang = `programming-language-${lang}`;
   }
   if (filter.plan) {
     const plan = PLANS[filter.plan.toLowerCase()];
-    if (!plan)
-      throw new ToolError(EXIT.usage, `Unknown --plan "${filter.plan}". Use one of: flex, consumption, premium, dedicated, container-apps.`);
+    if (!plan) throw new ToolError(EXIT.usage, `Unknown --plan "${filter.plan}". Use one of: flex, consumption, premium, dedicated, container-apps.`);
     result3.plan = plan;
   }
   return result3;
@@ -4232,13 +3950,11 @@ function matchesFilter(section, filter) {
   const pivots = section.pivots ?? [];
   if (filter.lang) {
     const languages2 = pivots.filter((pivot) => pivot.startsWith("programming-language-"));
-    if (languages2.length && !languages2.includes(filter.lang))
-      return false;
+    if (languages2.length && !languages2.includes(filter.lang)) return false;
   }
   if (filter.plan) {
     const plans = pivots.filter((pivot) => PLAN_PIVOTS.has(pivot));
-    if (plans.length && !plans.includes(filter.plan))
-      return false;
+    if (plans.length && !plans.includes(filter.plan)) return false;
   }
   return true;
 }
@@ -4246,43 +3962,34 @@ function learnSectionUrl(article, section) {
   return article.sections[0] === section ? article.url : `${article.url}#${section.id}`;
 }
 function counts2(tokens, weight, into) {
-  for (const token of tokens)
-    into.set(token, (into.get(token) ?? 0) + weight);
+  for (const token of tokens) into.set(token, (into.get(token) ?? 0) + weight);
 }
 function searchLearn(index, query2, filter, limit) {
   const terms = [...new Set(tokenize(query2).filter((term) => !STOP_WORDS.has(term)))];
-  if (terms.length === 0)
-    return [];
+  if (terms.length === 0) return [];
   const wanted = new Set(terms);
   const docs = [];
   const df = /* @__PURE__ */ new Map();
   let totalLength = 0;
   for (const article of index.articles) {
     for (const section of article.sections) {
-      if (!matchesFilter(section, filter))
-        continue;
+      if (!matchesFilter(section, filter)) continue;
       const textTokens = tokenize(section.text);
       const tf = /* @__PURE__ */ new Map();
       counts2(textTokens.filter((token) => wanted.has(token)), 1, tf);
       const titles = /* @__PURE__ */ new Map();
-      for (const token of tokenize(article.title))
-        if (wanted.has(token))
-          titles.set(token, ARTICLE_TITLE_BOOST);
-      for (const token of tokenize(section.title))
-        if (wanted.has(token))
-          titles.set(token, SECTION_TITLE_BOOST + (titles.get(token) ?? 0));
+      for (const token of tokenize(article.title)) if (wanted.has(token)) titles.set(token, ARTICLE_TITLE_BOOST);
+      for (const token of tokenize(section.title)) if (wanted.has(token)) titles.set(token, SECTION_TITLE_BOOST + (titles.get(token) ?? 0));
       totalLength += textTokens.length;
       docs.push({ article, section, tf, titles, length: textTokens.length });
-      for (const term of /* @__PURE__ */ new Set([...tf.keys(), ...titles.keys()]))
-        df.set(term, (df.get(term) ?? 0) + 1);
+      for (const term of /* @__PURE__ */ new Set([...tf.keys(), ...titles.keys()])) df.set(term, (df.get(term) ?? 0) + 1);
     }
   }
   const average = totalLength / Math.max(docs.length, 1);
   const hits = [];
   for (const doc of docs) {
     const matched = /* @__PURE__ */ new Set([...doc.tf.keys(), ...doc.titles.keys()]);
-    if (matched.size === 0)
-      continue;
+    if (matched.size === 0) continue;
     let score = 0;
     for (const term of matched) {
       const idf = Math.log(1 + (docs.length - (df.get(term) ?? 0) + 0.5) / ((df.get(term) ?? 0) + 0.5));
@@ -4298,8 +4005,7 @@ function searchLearn(index, query2, filter, limit) {
       score: Math.round(score * 100) / 100,
       snippet: snippet2(doc.section.text, terms)
     };
-    if (doc.section.pivots)
-      hit.pivots = doc.section.pivots;
+    if (doc.section.pivots) hit.pivots = doc.section.pivots;
     hits.push(hit);
   }
   return hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, limit);
@@ -4315,29 +4021,25 @@ function isLearnId(id) {
 function findLearn(index, id) {
   const [articleId, sectionId] = id.slice(LEARN_PREFIX.length).replace(/\.md$/, "").split("#");
   const article = index.articles.find((candidate) => candidate.id.toLowerCase() === articleId.toLowerCase());
-  if (!article)
-    return void 0;
-  if (sectionId === void 0)
-    return { article };
+  if (!article) return void 0;
+  if (sectionId === void 0) return { article };
   const section = article.sections.find((candidate) => candidate.id === sectionId.toLowerCase());
   return section ? { article, section } : void 0;
 }
 
-// lib/tools/app/commands/docs.js
+// src/tools/app/commands/docs.ts
 var LAYERS = ["all", "recipe", "learn"];
 var MAX_CONTENT = 3e4;
 var LEARN_SEARCH_URL = "https://learn.microsoft.com/api/search";
 var FUNCTIONS_PATH = /\/azure\/(azure-functions|durable-task)\//;
 function query(positionals, command) {
   const text = positionals.join(" ").trim();
-  if (!text)
-    throw new ToolError(EXIT.usage, `Provide search words, for example: ${command} "easy auth".`);
+  if (!text) throw new ToolError(EXIT.usage, `Provide search words, for example: ${command} "easy auth".`);
   return text;
 }
 function layerFlag(value) {
   const layer = (value ?? "all").toLowerCase();
-  if (!LAYERS.includes(layer))
-    throw new ToolError(EXIT.usage, `Unknown --layer "${value}". Use all, recipe, or learn.`);
+  if (!LAYERS.includes(layer)) throw new ToolError(EXIT.usage, `Unknown --layer "${value}". Use all, recipe, or learn.`);
   return layer;
 }
 function source(index) {
@@ -4351,8 +4053,7 @@ async function searchOnline(context, text, limit) {
   try {
     const url = `${LEARN_SEARCH_URL}?search=${encodeURIComponent(text)}&locale=en-us&$top=25`;
     const response = await context.fetch(url, { method: "GET", headers: { Accept: "application/json" } });
-    if (response.status !== 200)
-      return void 0;
+    if (response.status !== 200) return void 0;
     const body = JSON.parse(await response.text());
     return (body.results ?? []).filter((result3) => result3.url && FUNCTIONS_PATH.test(result3.url)).slice(0, limit).map((result3) => ({ title: result3.title ?? result3.url ?? "", url: result3.url ?? "", snippet: result3.description ?? "", online: true }));
   } catch {
@@ -4391,16 +4092,12 @@ var docsCommands = [
       let learn = [];
       if (layer !== "recipe") {
         const index = loadLearnIndex(context.assetsDir);
-        if (index)
-          learn = searchLearn(index, text, filter, top);
-        else
-          findings.push({ severity: "warning", code: "LearnIndexMissing", message: "The bundled Learn index is not installed.", fix: "Reinstall the azure-functions-skills plugin." });
+        if (index) learn = searchLearn(index, text, filter, top);
+        else findings.push({ severity: "warning", code: "LearnIndexMissing", message: "The bundled Learn index is not installed.", fix: "Reinstall the azure-functions-skills plugin." });
         if (recipes.length === 0 && learn.length === 0) {
           const online = await searchOnline(context, text, top);
-          if (online)
-            learn = online;
-          else
-            findings.push({ severity: "info", code: "LearnSearchOffline", message: "The online Learn search was not reachable." });
+          if (online) learn = online;
+          else findings.push({ severity: "info", code: "LearnSearchOffline", message: "The online Learn search was not reachable." });
         }
       }
       const best = recipes[0]?.id ?? (learn[0] && "id" in learn[0] ? learn[0].id : void 0);
@@ -4418,12 +4115,10 @@ var docsCommands = [
     description: "Print one recipe document or section, or one Microsoft Learn article outline or section with its URL.",
     handler: async (args, context) => {
       const id = args.positionals[0];
-      if (!id)
-        throw new ToolError(EXIT.usage, "Provide a document or section ID from `docs search` or `docs list`.");
+      if (!id) throw new ToolError(EXIT.usage, "Provide a document or section ID from `docs search` or `docs list`.");
       if (isLearnId(id)) {
         const index = loadLearnIndex(context.assetsDir);
-        if (!index)
-          throw new ToolError(EXIT.failed, "The bundled Learn index is not installed. Reinstall the azure-functions-skills plugin.");
+        if (!index) throw new ToolError(EXIT.failed, "The bundled Learn index is not installed. Reinstall the azure-functions-skills plugin.");
         const found = findLearn(index, id);
         if (!found) {
           const hits = searchLearn(index, id.replace(/^learn:/i, "").replace(/[/#-]/g, " "), {}, 3);
@@ -4463,8 +4158,7 @@ var docsCommands = [
     handler: async (args, context) => {
       const text = query(args.positionals, "api find");
       const method = stringFlag(args, "method");
-      if (method && !/^(GET|PUT|PATCH|POST|DELETE)$/i.test(method))
-        throw new ToolError(EXIT.usage, "--method must be GET, PUT, PATCH, POST, or DELETE.");
+      if (method && !/^(GET|PUT|PATCH|POST|DELETE)$/i.test(method)) throw new ToolError(EXIT.usage, "--method must be GET, PUT, PATCH, POST, or DELETE.");
       const hits = findOperations(loadApiIndex(join8(context.referencesDir, "api-index.json")), text, { method, limit: intFlag(args, "top", 8, 25) });
       if (hits.length === 0) {
         return { summary: `No REST operation matches "${text}".`, data: [], next: ["Stop and ask the user; do not guess a URL."] };
@@ -4481,7 +4175,7 @@ var docsCommands = [
   }
 ];
 
-// lib/tools/app/commands/env.js
+// src/tools/app/commands/env.ts
 import { resolve as resolve4 } from "node:path";
 var PLANS2 = ["flex", "premium", "dedicated"];
 var SEMVER = /(\d+\.\d+(?:\.\d+)?)/;
@@ -4562,11 +4256,9 @@ var LANGUAGES3 = {
 async function probe(run, spec) {
   for (const [command, args] of spec.probes) {
     const result3 = await run(command, args);
-    if (!result3.ok)
-      continue;
+    if (!result3.ok) continue;
     const version = spec.version.exec(result3.stdout)?.[1] ?? spec.version.exec(result3.stderr ?? "")?.[1];
-    if (version)
-      return { command, version };
+    if (version) return { command, version };
   }
   return {};
 }
@@ -4578,8 +4270,7 @@ function asPlatform(value) {
   return value === "win32" || value === "darwin" ? value : "linux";
 }
 function coreToolsFloor(language, plan) {
-  if (language !== "go")
-    return "4.0";
+  if (language !== "go") return "4.0";
   return plan === "premium" || plan === "dedicated" ? "4.16.0" : "4.12";
 }
 async function signIn(run, az, azd2) {
@@ -4593,8 +4284,7 @@ async function signIn(run, az, azd2) {
       }
     }
   }
-  if (azd2.command && (await run("azd", ["auth", "login", "--check-status"])).ok)
-    return { signedIn: true, via: "azd" };
+  if (azd2.command && (await run("azd", ["auth", "login", "--check-status"])).ok) return { signedIn: true, via: "azd" };
   return { signedIn: false };
 }
 var envCommands = [
@@ -4611,12 +4301,10 @@ var envCommands = [
     handler: async (args, context) => {
       const dir = resolve4(stringFlag(args, "dir") ?? process.cwd());
       const plan = stringFlag(args, "plan")?.toLowerCase();
-      if (plan && !PLANS2.includes(plan))
-        throw new ToolError(EXIT.usage, `Unknown --plan "${plan}". Use flex, premium, or dedicated.`);
+      if (plan && !PLANS2.includes(plan)) throw new ToolError(EXIT.usage, `Unknown --plan "${plan}". Use flex, premium, or dedicated.`);
       const langFlag = stringFlag(args, "lang");
       const override = langFlag ? normalizeLanguage(langFlag) : void 0;
-      if (langFlag && !override)
-        throw new ToolError(EXIT.usage, `Unknown --lang "${langFlag}". Use python, node, dotnet, java, go, or powershell.`);
+      if (langFlag && !override) throw new ToolError(EXIT.usage, `Unknown --lang "${langFlag}". Use python, node, dotnet, java, go, or powershell.`);
       const project = detectProject(dir);
       const language = override ?? project.language;
       const developing = project.functionsProject || Boolean(override);
@@ -4691,7 +4379,7 @@ var envCommands = [
   }
 ];
 
-// lib/tools/app/commands/infra.js
+// src/tools/app/commands/infra.ts
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync6, readFileSync as readFileSync9, statSync as statSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
 import { basename, join as join9, relative as relative3, resolve as resolve5 } from "node:path";
@@ -4718,8 +4406,7 @@ ${result3.stderr}`.split(/\r?\n/).filter((line) => line.trim()).slice(-TAIL_LINE
 }
 function projectDir2(args) {
   const dir = resolve5(stringFlag(args, "dir") ?? ".");
-  if (!existsSync9(dir) || !statSync4(dir).isDirectory())
-    throw new ToolError(EXIT.usage, `--dir is not a folder: ${dir}`);
+  if (!existsSync9(dir) || !statSync4(dir).isDirectory()) throw new ToolError(EXIT.usage, `--dir is not a folder: ${dir}`);
   if (!existsSync9(join9(dir, "azure.yaml"))) {
     throw new ToolError(EXIT.precheck, "The folder has no azure.yaml.", {
       findings: [{
@@ -4748,16 +4435,13 @@ function filesFingerprint(dir) {
   const walk2 = (folder) => {
     for (const name of readdirSync6(folder).sort()) {
       const path = join9(folder, name);
-      if (statSync4(path).isDirectory())
-        walk2(path);
-      else
-        files.push(path);
+      if (statSync4(path).isDirectory()) walk2(path);
+      else files.push(path);
     }
   };
   walk2(join9(dir, "infra"));
   const hash = createHash3("sha256");
-  for (const file of files)
-    hash.update(`${relative3(dir, file).replace(/\\/g, "/")}\0`).update(readFileSync9(file)).update("\0");
+  for (const file of files) hash.update(`${relative3(dir, file).replace(/\\/g, "/")}\0`).update(readFileSync9(file)).update("\0");
   return hash.digest("hex");
 }
 function fingerprintOf(files, environment, values) {
@@ -4770,8 +4454,7 @@ ${fingerprint}`).slice(0, 16);
 }
 function parameterInputs(dir) {
   const path = join9(dir, "infra", "main.parameters.json");
-  if (!existsSync9(path))
-    return [];
+  if (!existsSync9(path)) return [];
   let parsed;
   try {
     parsed = JSON.parse(readFileSync9(path, "utf-8"));
@@ -4810,10 +4493,8 @@ function parseSets(args) {
   for (const pair of listFlag(args, "set")) {
     const eq = pair.indexOf("=");
     const name = eq > 0 ? pair.slice(0, eq) : "";
-    if (!VALUE_NAME.test(name))
-      throw new ToolError(EXIT.usage, `--set needs NAME=VALUE; got "${pair}".`);
-    if (AZD_MANAGED.has(name))
-      throw new ToolError(EXIT.usage, `${name} is managed by azd; use --env, --location, or --subscription.`);
+    if (!VALUE_NAME.test(name)) throw new ToolError(EXIT.usage, `--set needs NAME=VALUE; got "${pair}".`);
+    if (AZD_MANAGED.has(name)) throw new ToolError(EXIT.usage, `${name} is managed by azd; use --env, --location, or --subscription.`);
     sets.set(name, pair.slice(eq + 1));
   }
   return sets;
@@ -4831,11 +4512,9 @@ async function azd(context, dir, args, timeoutMs = 6e4) {
   return result3;
 }
 async function environmentValues(context, dir, environment) {
-  if (!existsSync9(join9(dir, ".azure", environment, ".env")))
-    return void 0;
+  if (!existsSync9(join9(dir, ".azure", environment, ".env"))) return void 0;
   const result3 = await azd(context, dir, ["env", "get-values", "-e", environment, "--output", "json"]);
-  if (result3.code !== 0)
-    throw new ToolError(EXIT.failed, `azd could not read environment ${environment}.`, { data: { output: tail2(result3) } });
+  if (result3.code !== 0) throw new ToolError(EXIT.failed, `azd could not read environment ${environment}.`, { data: { output: tail2(result3) } });
   try {
     return JSON.parse(result3.stdout);
   } catch {
@@ -4867,8 +4546,7 @@ function savePlan(dir, plan) {
 }
 function loadPlan2(dir, planId) {
   const path = join9(stateDir2(dir), "plan.json");
-  if (!existsSync9(path))
-    throw new ToolError(EXIT.precheck, "No saved provisioning plan was found (it is removed after use).", { next: ["Run `infra provision` without --plan to plan again."] });
+  if (!existsSync9(path)) throw new ToolError(EXIT.precheck, "No saved provisioning plan was found (it is removed after use).", { next: ["Run `infra provision` without --plan to plan again."] });
   const plan = JSON.parse(readFileSync9(path, "utf-8"));
   if (plan.planId !== planId) {
     throw new ToolError(EXIT.precheck, "The plan id does not match the saved plan.", {
@@ -4881,8 +4559,7 @@ async function planProvision(args, context) {
   const dir = projectDir2(args);
   const sets = parseSets(args);
   const requestedEnv = stringFlag(args, "env");
-  if (requestedEnv !== void 0 && !ENV_NAME.test(requestedEnv))
-    throw new ToolError(EXIT.usage, "--env may contain only letters, digits, and hyphens (64 characters at most).");
+  if (requestedEnv !== void 0 && !ENV_NAME.test(requestedEnv)) throw new ToolError(EXIT.usage, "--env may contain only letters, digits, and hyphens (64 characters at most).");
   validateScope({ subscription: stringFlag(args, "subscription") });
   const login = await azd(context, dir, ["auth", "login", "--check-status"]);
   if (login.code !== 0) {
@@ -4908,16 +4585,13 @@ async function planProvision(args, context) {
   let subscriptionId = pick("subscription", "--subscription", stringFlag(args, "subscription"), existing?.AZURE_SUBSCRIPTION_ID) ?? await azdDefault(context, dir, "defaults.subscription");
   if (!subscriptionId) {
     const choices = await subscriptionChoices(context);
-    if (choices.length === 1)
-      subscriptionId = choices[0].id;
-    else
-      needed.push({ name: "subscription", option: "--subscription", reason: "No subscription is set in the environment or the azd defaults.", allowed: choices.slice(0, 20).map((item) => `${item.id} (${item.name})`) });
+    if (choices.length === 1) subscriptionId = choices[0].id;
+    else needed.push({ name: "subscription", option: "--subscription", reason: "No subscription is set in the environment or the azd defaults.", allowed: choices.slice(0, 20).map((item) => `${item.id} (${item.name})`) });
   }
   const params = bicepParams(dir);
   const allowedLocations = params.get("location")?.allowed;
   const location = pick("location", "--location", stringFlag(args, "location"), existing?.AZURE_LOCATION) ?? await azdDefault(context, dir, "defaults.location");
-  if (!location)
-    needed.push({ name: "location", option: "--location", reason: "No location is set in the environment or the azd defaults.", allowed: allowedLocations });
+  if (!location) needed.push({ name: "location", option: "--location", reason: "No location is set in the environment or the azd defaults.", allowed: allowedLocations });
   else if (allowedLocations && !allowedLocations.includes(location)) {
     throw new ToolError(EXIT.precheck, `The template does not allow location ${location}.`, {
       findings: [{ severity: "error", code: "LocationNotAllowed", message: `Allowed: ${allowedLocations.join(", ")}.`, fix: "Plan again with an allowed --location." }]
@@ -4927,26 +4601,18 @@ async function planProvision(args, context) {
   const seen = /* @__PURE__ */ new Set();
   const inputs = parameterInputs(dir);
   for (const input of inputs) {
-    if (AZD_MANAGED.has(input.name) || seen.has(input.name))
-      continue;
+    if (AZD_MANAGED.has(input.name) || seen.has(input.name)) continue;
     seen.add(input.name);
     const param = params.get(input.parameter);
     const set = sets.get(input.name);
     const current = existing?.[input.name];
-    if (set !== void 0)
-      values.push({ name: input.name, value: set, source: "option" });
-    else if (current !== void 0)
-      values.push({ name: input.name, value: current, source: "environment" });
-    else if (input.fallback !== void 0 || param?.hasDefault)
-      continue;
-    else if (KNOWN_DEFAULTS[input.name] !== void 0)
-      values.push({ name: input.name, value: KNOWN_DEFAULTS[input.name], source: "known default" });
-    else
-      needed.push({ name: input.name, option: `--set ${input.name}=<value>`, reason: `Template parameter ${input.parameter}${param ? ` (${param.type})` : ""} has no default.`, allowed: param?.allowed ?? (param?.type === "bool" ? ["true", "false"] : void 0) });
+    if (set !== void 0) values.push({ name: input.name, value: set, source: "option" });
+    else if (current !== void 0) values.push({ name: input.name, value: current, source: "environment" });
+    else if (input.fallback !== void 0 || param?.hasDefault) continue;
+    else if (KNOWN_DEFAULTS[input.name] !== void 0) values.push({ name: input.name, value: KNOWN_DEFAULTS[input.name], source: "known default" });
+    else needed.push({ name: input.name, option: `--set ${input.name}=<value>`, reason: `Template parameter ${input.parameter}${param ? ` (${param.type})` : ""} has no default.`, allowed: param?.allowed ?? (param?.type === "bool" ? ["true", "false"] : void 0) });
   }
-  for (const [name, value] of sets)
-    if (!seen.has(name))
-      values.push({ name, value, source: "option" });
+  for (const [name, value] of sets) if (!seen.has(name)) values.push({ name, value, source: "option" });
   for (const value of values) {
     if (params.get(inputs.find((input) => input.name === value.name)?.parameter ?? "")?.type === "bool" && !/^(true|false)$/i.test(value.value)) {
       throw new ToolError(EXIT.usage, `${value.name} must be true or false.`);
@@ -4960,15 +4626,12 @@ async function planProvision(args, context) {
   }
   if (!existing) {
     const created = await azd(context, dir, ["env", "new", environment, "--subscription", subscriptionId, "--location", location, "--no-prompt"]);
-    if (created.code !== 0)
-      throw new ToolError(EXIT.failed, `azd could not create environment ${environment}.`, { data: { output: tail2(created) } });
+    if (created.code !== 0) throw new ToolError(EXIT.failed, `azd could not create environment ${environment}.`, { data: { output: tail2(created) } });
   }
   for (const value of values) {
-    if (existing?.[value.name] === value.value)
-      continue;
+    if (existing?.[value.name] === value.value) continue;
     const set = await azd(context, dir, ["env", "set", value.name, value.value, "-e", environment]);
-    if (set.code !== 0)
-      throw new ToolError(EXIT.failed, `azd could not set ${value.name}.`, { data: { output: tail2(set) } });
+    if (set.code !== 0) throw new ToolError(EXIT.failed, `azd could not set ${value.name}.`, { data: { output: tail2(set) } });
   }
   const preview = await azd(context, dir, ["provision", "--preview", "--no-prompt", "-e", environment], PREVIEW_TIMEOUT_MS);
   if (preview.code !== 0) {
@@ -4978,8 +4641,7 @@ async function planProvision(args, context) {
     });
   }
   const changes = parseChanges(preview.stdout);
-  if (!changes.length)
-    findings.push({ severity: "warning", code: "PreviewUnparsed", message: "No resource changes were found in the azd preview output; show data.previewOutput to the user." });
+  if (!changes.length) findings.push({ severity: "warning", code: "PreviewUnparsed", message: "No resource changes were found in the azd preview output; show data.previewOutput to the user." });
   const finalValues = await environmentValues(context, dir, environment) ?? {};
   const fingerprint = fingerprintOf(filesFingerprint(dir), environment, finalValues);
   const planId = planIdOf2(fingerprint);
@@ -5010,8 +4672,7 @@ async function applyProvision(args, context, planId) {
   const dir = projectDir2(args);
   const plan = loadPlan2(dir, planId);
   const requestedEnv = stringFlag(args, "env");
-  if (requestedEnv && requestedEnv !== plan.environment)
-    throw new ToolError(EXIT.precheck, `The plan is for environment ${plan.environment}, not ${requestedEnv}.`);
+  if (requestedEnv && requestedEnv !== plan.environment) throw new ToolError(EXIT.precheck, `The plan is for environment ${plan.environment}, not ${requestedEnv}.`);
   const values = await environmentValues(context, dir, plan.environment);
   if (!values || fingerprintOf(filesFingerprint(dir), plan.environment, values) !== plan.fingerprint) {
     throw new ToolError(EXIT.precheck, "The infra files or environment values changed after the plan.", {
@@ -5038,8 +4699,7 @@ async function applyProvision(args, context, planId) {
     apps.push(...(list?.value ?? []).filter((site) => site.kind?.includes("functionapp")));
   }
   const findings = [];
-  if (!apps.length)
-    findings.push({ severity: "warning", code: "NoFunctionAppFound", message: `No Function App was found in ${groups.join(", ") || "the provisioned resource groups"}.`, fix: "Run `app find` to locate it." });
+  if (!apps.length) findings.push({ severity: "warning", code: "NoFunctionAppFound", message: `No Function App was found in ${groups.join(", ") || "the provisioned resource groups"}.`, fix: "Run `app find` to locate it." });
   return {
     summary: `Provisioned environment ${plan.environment} in ${seconds}s; ${apps.length} Function App(s) found.`,
     data: {
@@ -5066,16 +4726,14 @@ var infraCommands = [
     handler: async (args, context) => {
       const planId = stringFlag(args, "plan");
       const approve = boolFlag(args, "approve");
-      if (approve !== Boolean(planId))
-        throw new ToolError(EXIT.usage, "Use --plan <planId> together with --approve.");
-      if (!planId)
-        return planProvision(args, context);
+      if (approve !== Boolean(planId)) throw new ToolError(EXIT.usage, "Use --plan <planId> together with --approve.");
+      if (!planId) return planProvision(args, context);
       return applyProvision(args, context, planId);
     }
   }
 ];
 
-// lib/tools/app/commands/invoke.js
+// src/tools/app/commands/invoke.ts
 var BODY_LIMIT2 = 4e3;
 var SAFE_METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "OPTIONS"]);
 function readFunction(client, app, fn) {
@@ -5087,14 +4745,12 @@ function triggerOf2(fn) {
 }
 function splitPair(raw, separator, flag) {
   const index = raw.indexOf(separator);
-  if (index <= 0)
-    throw new ToolError(EXIT.usage, `--${flag} must look like name${separator}value, got "${raw}".`);
+  if (index <= 0) throw new ToolError(EXIT.usage, `--${flag} must look like name${separator}value, got "${raw}".`);
   return [raw.slice(0, index).trim(), raw.slice(index + 1).trim()];
 }
 function buildUrl(template, request2) {
   const url = new URL(template);
-  if (request2.path !== void 0)
-    url.pathname = request2.path.startsWith("/") ? request2.path : `/${request2.path}`;
+  if (request2.path !== void 0) url.pathname = request2.path.startsWith("/") ? request2.path : `/${request2.path}`;
   if (/[{}]|%7B|%7D/i.test(url.pathname)) {
     throw new ToolError(EXIT.usage, `The route has parameters (${decodeURIComponent(url.pathname)}). Pass the concrete path with --path, for example --path /api/items/42.`);
   }
@@ -5106,15 +4762,12 @@ function buildUrl(template, request2) {
 }
 function parseResponseBody(text, secrets) {
   let clean = text;
-  for (const secret of secrets)
-    clean = clean.split(secret).join("<redacted>");
+  for (const secret of secrets) clean = clean.split(secret).join("<redacted>");
   clean = scrubText(clean);
-  if (clean.length === 0)
-    return void 0;
+  if (clean.length === 0) return void 0;
   try {
     const parsed = JSON.parse(clean);
-    if (clean.length <= BODY_LIMIT2)
-      return parsed;
+    if (clean.length <= BODY_LIMIT2) return parsed;
   } catch {
   }
   return clean.length > BODY_LIMIT2 ? `${clean.slice(0, BODY_LIMIT2)}\u2026 (${clean.length} chars, truncated)` : clean;
@@ -5133,20 +4786,17 @@ async function send(fetch2, now, method, url, headers, body, secrets) {
   return { status: response.status, elapsedMs: Math.max(0, now().getTime() - started), body: parseResponseBody(text, secrets) };
 }
 async function functionKey(client, app, fn, authLevel) {
-  if (authLevel === "anonymous")
-    return void 0;
+  if (authLevel === "anonymous") return void 0;
   if (authLevel === "function") {
     const keys = await client.arm("POST", `${app.id}/functions/${encodeURIComponent(fn)}/listkeys`, WEB_API_VERSION, { idempotent: true });
     const key = keys?.default ?? Object.values(keys ?? {})[0];
-    if (key)
-      return key;
+    if (key) return key;
   }
   return masterKey(client, app);
 }
 async function masterKey(client, app) {
   const keys = await client.arm("POST", `${app.id}/host/default/listkeys`, WEB_API_VERSION, { idempotent: true });
-  if (!keys.masterKey)
-    throw new ToolError(EXIT.azure, `${app.label}: no master key was returned.`, { next: [`Run \`keys list ${app.ref}\` to inspect the host keys.`] });
+  if (!keys.masterKey) throw new ToolError(EXIT.azure, `${app.label}: no master key was returned.`, { next: [`Run \`keys list ${app.ref}\` to inspect the host keys.`] });
   return keys.masterKey;
 }
 function statusFindings(status, keyUsed, app) {
@@ -5158,10 +4808,8 @@ function statusFindings(status, keyUsed, app) {
       fix: keyUsed ? `Sync triggers once (R1): \`rest POST ${app.id}/syncfunctiontriggers --approve\`, wait 20 seconds, and call again. If it persists: \`host status ${app.ref}\` and \`settings list ${app.ref}\` (AzureWebJobsSecretStorageType, AzureWebJobsStorage). Never print key values while investigating.` : "Check App Service authentication and access restrictions with `rest get` on config/authsettingsV2 and config/web."
     }];
   }
-  if (status === 404)
-    return [{ severity: "warning", code: "RouteNotFound", message: "The function URL returned 404.", fix: `Check \`functions list ${app.ref}\` for the route and whether the latest deployment is active.` }];
-  if (status >= 500)
-    return [{ severity: "error", code: "FunctionFailed", message: `The function returned ${status}.`, fix: `Run \`logs query ${app.ref} --preset errors --since 30m\`.` }];
+  if (status === 404) return [{ severity: "warning", code: "RouteNotFound", message: "The function URL returned 404.", fix: `Check \`functions list ${app.ref}\` for the route and whether the latest deployment is active.` }];
+  if (status >= 500) return [{ severity: "error", code: "FunctionFailed", message: `The function returned ${status}.`, fix: `Run \`logs query ${app.ref} --preset errors --since 30m\`.` }];
   return [];
 }
 async function invokeFunction(context, app, fn, request2, known) {
@@ -5169,12 +4817,10 @@ async function invokeFunction(context, app, fn, request2, known) {
   const trigger = triggerOf2(envelope);
   const triggerType = trigger?.type ?? "unknown";
   const findings = [];
-  if (envelope.properties.isDisabled)
-    findings.push({ severity: "warning", code: "FunctionDisabled", message: `${fn} is disabled; the call is expected to fail.`, fix: `Check AzureWebJobs.${fn}.Disabled in \`settings list\`.` });
+  if (envelope.properties.isDisabled) findings.push({ severity: "warning", code: "FunctionDisabled", message: `${fn} is disabled; the call is expected to fail.`, fix: `Check AzureWebJobs.${fn}.Disabled in \`settings list\`.` });
   if (triggerType.toLowerCase() === "httptrigger") {
     const template = envelope.properties.invoke_url_template;
-    if (!template)
-      throw new ToolError(EXIT.azure, `${fn} has no invoke URL; the host may not have indexed it yet.`, { next: [`Run \`functions list ${app.ref}\` and \`host status ${app.ref}\`.`] });
+    if (!template) throw new ToolError(EXIT.azure, `${fn} has no invoke URL; the host may not have indexed it yet.`, { next: [`Run \`functions list ${app.ref}\` and \`host status ${app.ref}\`.`] });
     const authLevel = (trigger?.authLevel ?? "function").toLowerCase();
     const url2 = buildUrl(template, request2).toString();
     const method = (request2.method ?? trigger?.methods?.[0] ?? "GET").toUpperCase();
@@ -5184,24 +4830,20 @@ async function invokeFunction(context, app, fn, request2, known) {
       const [name, value] = splitPair(raw, ":", "header");
       headers[name] = value;
     }
-    if (request2.body !== void 0 && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type"))
-      headers["Content-Type"] = "application/json";
-    if (key2)
-      headers["x-functions-key"] = key2;
+    if (request2.body !== void 0 && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+    if (key2) headers["x-functions-key"] = key2;
     const response2 = await send(context.fetch, context.now, method, url2, headers, request2.body, key2 ? [key2] : []);
     findings.push(...statusFindings(response2.status, Boolean(key2), app));
     return { result: { function: fn, trigger: triggerType, method, url: url2, authLevel, ...response2 }, findings };
   }
   const site = await context.client.arm("GET", app.id, WEB_API_VERSION);
   const host = site.properties.defaultHostName;
-  if (!host)
-    throw new ToolError(EXIT.azure, `${app.label} has no default host name.`);
+  if (!host) throw new ToolError(EXIT.azure, `${app.label} has no default host name.`);
   const key = await masterKey(context.client, app);
   const url = `https://${host}/admin/functions/${encodeURIComponent(fn)}`;
   const body = JSON.stringify({ input: request2.body ?? "" });
   const response = await send(context.fetch, context.now, "POST", url, { "Content-Type": "application/json", "x-functions-key": key }, body, [key]);
-  if (response.status !== 202)
-    findings.push(...statusFindings(response.status, true, app));
+  if (response.status !== 202) findings.push(...statusFindings(response.status, true, app));
   return { result: { function: fn, trigger: triggerType, method: "POST", url, status: response.status, elapsedMs: response.elapsedMs, body: response.body }, findings };
 }
 var invokeCommands = [
@@ -5220,8 +4862,7 @@ var invokeCommands = [
       const fn = requireFlag(args, "function", "Pass the function name from `functions list`.");
       const bodyFile = stringFlag(args, "body-file");
       const inline = stringFlag(args, "body");
-      if (bodyFile !== void 0 && inline !== void 0)
-        throw new ToolError(EXIT.usage, "Pass only one of --body and --body-file.");
+      if (bodyFile !== void 0 && inline !== void 0) throw new ToolError(EXIT.usage, "Pass only one of --body and --body-file.");
       const body = bodyFile !== void 0 ? await context.readInput(bodyFile) : inline;
       const request2 = { method: stringFlag(args, "method"), path: stringFlag(args, "path"), query: listFlag(args, "query"), headers: listFlag(args, "header"), body };
       const preview = await readFunction(context.client, app, fn);
@@ -5256,7 +4897,7 @@ var invokeCommands = [
   }
 ];
 
-// lib/tools/app/commands/logstream.js
+// src/tools/app/commands/logstream.ts
 var MAX_SECONDS = 120;
 var MAX_CHARS = 2e5;
 var MAX_LINES = 200;
@@ -5272,12 +4913,10 @@ function logLines(text) {
   const partial = text.endsWith("\n") ? void 0 : segments.pop()?.trim();
   for (const raw of segments) {
     const line = raw.trim();
-    if (!line || BANNER.test(line) || seen.has(line))
-      continue;
+    if (!line || BANNER.test(line) || seen.has(line)) continue;
     seen.add(line);
   }
-  if (partial && !BANNER.test(partial) && ![...seen].some((line) => line.startsWith(partial)))
-    seen.add(partial);
+  if (partial && !BANNER.test(partial) && ![...seen].some((line) => line.startsWith(partial))) seen.add(partial);
   for (const line of seen) {
     const scrubbed = scrubText(line);
     lines.push(scrubbed.length > LINE_LIMIT ? `${scrubbed.slice(0, LINE_LIMIT)}...` : scrubbed);
@@ -5290,7 +4929,7 @@ var logStreamCommands = [
     usage: "logs tail --app <name|id> [--slot <s>] [--seconds 30] [--invoke <function>] [--approve]",
     description: "Watch the live log stream for a bounded time (no portal needed), with the current instance list. --invoke calls a function once while watching.",
     details: [
-      "Windows: turns on Functions debug mode first (the same marker file the portal log stream writes; file logging stays on for 15 minutes), then streams LogFiles/Application/Functions over Kudu. Lines from every instance appear because the log files are shared.",
+      "Windows: streams existing Functions file logs over Kudu without changing the app. With --invoke, it also tries to enable file logging for 15 minutes by writing a debug marker.",
       "Linux (Premium/Dedicated): streams the container log over Kudu; no debug mode is needed.",
       "Flex Consumption and Container Apps have no Kudu log stream: use `logs query` (Application Insights, 1-5 minute delay).",
       "--seconds 1-120 (default 30). Returns up to 200 de-duplicated, redacted lines; the connection banner is dropped.",
@@ -5325,8 +4964,8 @@ var logStreamCommands = [
       }
       const findings = [];
       const linux = (site.kind ?? "").toLowerCase().includes("linux");
-      let debugMode = "not needed (Linux container log)";
-      if (!linux) {
+      let debugMode = linux ? "not needed (Linux container log)" : "not changed (read-only)";
+      if (!linux && fnName) {
         try {
           await client.send("PUT", `https://${host}${SENTINEL_PATH}`, SCM_RESOURCE, { rawBody: SENTINEL_TEXT, headers: { "If-Match": "*" } });
           debugMode = "on for 15 min (function logs are written to files)";
@@ -5339,19 +4978,17 @@ var logStreamCommands = [
       const path = linux ? "/api/logstream" : "/api/logstream/application/functions";
       let invoking;
       const streamed = await client.stream(`https://${host}${path}`, SCM_RESOURCE, seconds * 1e3, MAX_CHARS, () => {
-        if (!fnName)
-          return;
+        if (!fnName) return;
         invoking = sleep(INVOKE_DELAY_MS).then(() => invokeFunction(context, app, fnName, { method: "GET" }, preview)).catch((error) => ({ findings: [{ severity: "error", code: "InvokeFailed", message: `Calling ${fnName} failed: ${error instanceof Error ? scrubText(error.message) : String(error)}`, fix: `Retry with \`functions invoke ${app.ref} --function ${fnName}\` for details.` }] }));
       });
       const invoked = invoking ? await invoking : void 0;
-      if (invoked)
-        findings.push(...invoked.findings);
+      if (invoked) findings.push(...invoked.findings);
       const { lines, total } = logLines(streamed.text);
       if (lines.length === 0) {
         findings.push({
           severity: "info",
           code: "NoLogLines",
-          message: `No log lines in ${seconds}s. The stream only shows new events.`,
+          message: `No log lines in ${seconds}s. The stream only shows new events.${!linux && !fnName ? " Windows shows only events already being written to files." : ""}`,
           fix: `Trigger the function while watching (\`--invoke <function>\`), widen --seconds, or read recent history with \`logs query ${app.ref} --preset traces --since 30m\`.`
         });
       }
@@ -5375,7 +5012,7 @@ var logStreamCommands = [
   }
 ];
 
-// lib/tools/app/commands/network.js
+// src/tools/app/commands/network.ts
 var NETWORK_API_VERSION = "2024-05-01";
 var PROVIDER_API_VERSION = "2021-04-01";
 var PROVIDER_WAIT_MS = 3e5;
@@ -5389,8 +5026,7 @@ var VNET_ID = /^(\/subscriptions\/[0-9a-f-]{36}\/resourceGroups\/[-\w.()]+\/prov
 var RESOURCE_NAME = /^[A-Za-z0-9][-\w.]{0,79}$/;
 function cidr(prefix) {
   const match = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(\d+)$/.exec(prefix.trim());
-  if (!match)
-    throw new ToolError(EXIT.usage, `Not an IPv4 CIDR: ${prefix}`);
+  if (!match) throw new ToolError(EXIT.usage, `Not an IPv4 CIDR: ${prefix}`);
   const length = Number(match[5]);
   const address = (Number(match[1]) << 24 | Number(match[2]) << 16 | Number(match[3]) << 8 | Number(match[4])) >>> 0;
   const size = 2 ** (32 - length);
@@ -5404,12 +5040,10 @@ function findFreePrefix(spaces, used, length) {
   const taken = used.map(cidr);
   const size = 2 ** (32 - length);
   for (const space of spaces.map(cidr)) {
-    if (space.length > length)
-      continue;
+    if (space.length > length) continue;
     for (let start = space.start; start + size - 1 <= space.end; start += size) {
       const end = start + size - 1;
-      if (!taken.some((block) => block.start <= end && start <= block.end))
-        return `${formatIp(start)}/${length}`;
+      if (!taken.some((block) => block.start <= end && start <= block.end)) return `${formatIp(start)}/${length}`;
     }
   }
   return void 0;
@@ -5432,8 +5066,7 @@ async function freeAddressSpace(client, subscriptionId) {
   const rows = await queryGraph(client, "resources | where type =~ 'microsoft.network/virtualnetworks' | project id, prefixes = properties.addressSpace.addressPrefixes", subscriptionId);
   const used = rows.flatMap((row) => Array.isArray(row.prefixes) ? row.prefixes.filter((item) => typeof item === "string") : []);
   const space = findFreePrefix(["10.0.0.0/8", "172.16.0.0/12"], used, 16) ?? findFreePrefix(["192.168.0.0/16"], used, 24);
-  if (!space)
-    throw new ToolError(EXIT.usage, "Every private range is already used by a VNet in this subscription. Pass --address-space <cidr>.");
+  if (!space) throw new ToolError(EXIT.usage, "Every private range is already used by a VNet in this subscription. Pass --address-space <cidr>.");
   return space;
 }
 async function chooseSubnet(args, context, app, site, rule) {
@@ -5447,13 +5080,11 @@ async function chooseSubnet(args, context, app, site, rule) {
     throw new ToolError(EXIT.usage, "Choose one: --subnet <subnet-id>, --vnet <vnet-id|name> --create-subnet, or --create-vnet.");
   }
   const subnetName = stringFlag(args, "subnet-name") ?? "snet-functions";
-  if (!RESOURCE_NAME.test(subnetName))
-    throw new ToolError(EXIT.usage, `Invalid --subnet-name "${subnetName}".`);
+  if (!RESOURCE_NAME.test(subnetName)) throw new ToolError(EXIT.usage, `Invalid --subnet-name "${subnetName}".`);
   const delegations = [{ name: "delegation", properties: { serviceName: rule.delegation } }];
   if (createVnet) {
     const vnetName = stringFlag(args, "vnet-name") ?? `vnet-${app.name}`;
-    if (!RESOURCE_NAME.test(vnetName))
-      throw new ToolError(EXIT.usage, `Invalid --vnet-name "${vnetName}".`);
+    if (!RESOURCE_NAME.test(vnetName)) throw new ToolError(EXIT.usage, `Invalid --vnet-name "${vnetName}".`);
     const vnetId2 = `/subscriptions/${app.subscriptionId}/resourceGroups/${app.resourceGroup}/providers/Microsoft.Network/virtualNetworks/${vnetName}`;
     if (await tryRead(() => client.arm("GET", vnetId2, NETWORK_API_VERSION))) {
       throw new ToolError(EXIT.usage, `VNet ${vnetName} already exists. Use --vnet ${vnetId2} --create-subnet instead.`);
@@ -5466,8 +5097,7 @@ async function chooseSubnet(args, context, app, site, rule) {
       findings2.push({ severity: "info", code: "AddressSpaceChosen", message: `Chose ${space}, which overlaps no VNet in subscription ${app.subscriptionId}.`, fix: "Peered networks in other subscriptions and on-premises ranges are not checked; pass --address-space if you plan to peer or connect a VPN." });
     }
     const prefix = findFreePrefix([space], [], rule.recommendedPrefix);
-    if (!prefix)
-      throw new ToolError(EXIT.usage, `--address-space ${space} is smaller than /${rule.recommendedPrefix}.`);
+    if (!prefix) throw new ToolError(EXIT.usage, `--address-space ${space} is smaller than /${rule.recommendedPrefix}.`);
     return {
       subnetId: `${vnetId2}/subnets/${subnetName}`,
       findings: findings2,
@@ -5476,10 +5106,8 @@ async function chooseSubnet(args, context, app, site, rule) {
   }
   const vnetMatch = VNET_ID.exec(subnetFlag ?? vnetFlag ?? "");
   let vnetId = vnetMatch?.[1];
-  if (!vnetId && vnetFlag && RESOURCE_NAME.test(vnetFlag))
-    vnetId = `/subscriptions/${app.subscriptionId}/resourceGroups/${app.resourceGroup}/providers/Microsoft.Network/virtualNetworks/${vnetFlag}`;
-  if (!vnetId || subnetFlag && !vnetMatch?.[3])
-    throw new ToolError(EXIT.usage, subnetFlag ? "--subnet must be a full subnet resource ID." : "--vnet must be a VNet resource ID or a VNet name in the app resource group.");
+  if (!vnetId && vnetFlag && RESOURCE_NAME.test(vnetFlag)) vnetId = `/subscriptions/${app.subscriptionId}/resourceGroups/${app.resourceGroup}/providers/Microsoft.Network/virtualNetworks/${vnetFlag}`;
+  if (!vnetId || subnetFlag && !vnetMatch?.[3]) throw new ToolError(EXIT.usage, subnetFlag ? "--subnet must be a full subnet resource ID." : "--vnet must be a VNet resource ID or a VNet name in the app resource group.");
   const vnet = await client.arm("GET", vnetId, NETWORK_API_VERSION);
   const findings = [];
   if (vnet.location && site.location && vnet.location.replace(/\s/g, "").toLowerCase() !== site.location.replace(/\s/g, "").toLowerCase()) {
@@ -5491,8 +5119,7 @@ async function chooseSubnet(args, context, app, site, rule) {
     }
     const used = (vnet.properties?.subnets ?? []).flatMap(prefixesOf);
     const prefix = findFreePrefix(vnet.properties?.addressSpace?.addressPrefixes ?? [], used, rule.recommendedPrefix);
-    if (!prefix)
-      findings.push({ severity: "error", code: "NoFreeAddressSpace", message: `No free /${rule.recommendedPrefix} range is left in the VNet.`, fix: "Add address space to the VNet, use another VNet, or --create-vnet." });
+    if (!prefix) findings.push({ severity: "error", code: "NoFreeAddressSpace", message: `No free /${rule.recommendedPrefix} range is left in the VNet.`, fix: "Add address space to the VNet, use another VNet, or --create-vnet." });
     const subnetId2 = `${vnetId}/subnets/${subnetName}`;
     return { subnetId: subnetId2, findings, steps: prefix ? [{ action: "create subnet", method: "PUT", url: withVersion(subnetId2, NETWORK_API_VERSION), body: { properties: { addressPrefix: prefix, delegations } } }] : [] };
   }
@@ -5536,8 +5163,7 @@ var networkCommands = [
         return { summary: `${app.label} is already integrated with this subnet.`, data: { verified: true, subnetId: choice.subnetId } };
       }
       const errors = choice.findings.filter((finding) => finding.severity === "error");
-      if (errors.length)
-        throw new ToolError(EXIT.precheck, `Pre-check failed: ${errors.map((finding) => finding.code).join(", ")}.`, { findings: choice.findings });
+      if (errors.length) throw new ToolError(EXIT.precheck, `Pre-check failed: ${errors.map((finding) => finding.code).join(", ")}.`, { findings: choice.findings });
       const steps = [];
       if (rule.needsAppProvider) {
         const provider = await client.arm("GET", `/subscriptions/${app.subscriptionId}/providers/Microsoft.App`, PROVIDER_API_VERSION);
@@ -5557,9 +5183,12 @@ var networkCommands = [
       for (const step2 of steps) {
         if (step2.action === "register Microsoft.App") {
           await writeArm(context, step2, check);
-          const registered = await waitFor(() => tryRead(() => client.arm("GET", `/subscriptions/${app.subscriptionId}/providers/Microsoft.App`, PROVIDER_API_VERSION)), (provider) => provider.registrationState === "Registered", { sleep: context.sleep, waitMs: PROVIDER_WAIT_MS, intervalMs: 1e4 });
-          if (!registered.done)
-            throw new ToolError(EXIT.failed, "Microsoft.App provider registration is still in progress.", { next: ["Wait a few minutes, then rerun the same command with --approve; completed steps are skipped."] });
+          const registered = await waitFor(
+            () => tryRead(() => client.arm("GET", `/subscriptions/${app.subscriptionId}/providers/Microsoft.App`, PROVIDER_API_VERSION)),
+            (provider) => provider.registrationState === "Registered",
+            { sleep: context.sleep, waitMs: PROVIDER_WAIT_MS, intervalMs: 1e4 }
+          );
+          if (!registered.done) throw new ToolError(EXIT.failed, "Microsoft.App provider registration is still in progress.", { next: ["Wait a few minutes, then rerun the same command with --approve; completed steps are skipped."] });
         } else {
           await writeArm(context, step2, check);
         }
@@ -5568,8 +5197,7 @@ var networkCommands = [
       const verified = sameId(after.properties.virtualNetworkSubnetId, choice.subnetId);
       const host = verified ? await waitFor(() => tryRead(() => readHostStatus(client, app)), (status) => status.state === "Running", { sleep: context.sleep, waitMs: HOST_WAIT_MS, intervalMs: 1e4 }) : void 0;
       const findings = [];
-      if (!verified)
-        findings.push({ severity: "warning", code: "IntegrationNotVerified", message: "virtualNetworkSubnetId does not match yet.", fix: "Run `app inspect` in a minute. Do not resend." });
+      if (!verified) findings.push({ severity: "warning", code: "IntegrationNotVerified", message: "virtualNetworkSubnetId does not match yet.", fix: "Run `app inspect` in a minute. Do not resend." });
       if (host && !host.done) {
         findings.push({ severity: "warning", code: "HostNotVerified", message: `The host is ${host.value?.state ?? "unreachable"} after integration${host.value?.errors?.length ? `: ${host.value.errors.join("; ")}` : ""}.`, fix: "Check that storage, Key Vault, and other dependencies are reachable from the subnet (NSG, route table, private DNS), then `logs query --preset errors --since 15m`. Roll back with the rollback command if needed." });
       }
@@ -5590,8 +5218,7 @@ var networkCommands = [
       const app = await appTarget(client, args);
       const site = await client.arm("GET", app.id, WEB_API_VERSION);
       const current = site.properties.virtualNetworkSubnetId;
-      if (!current)
-        return { summary: `${app.label} has no VNet integration.`, data: { verified: true } };
+      if (!current) return { summary: `${app.label} has no VNet integration.`, data: { verified: true } };
       const step2 = { action: "remove integration", method: "DELETE", url: withVersion(`${app.id}/networkConfig/virtualNetwork`, WEB_API_VERSION) };
       requireApproval(args, `vnet remove ${app.ref}`, {
         risk: "R2",
@@ -5612,7 +5239,7 @@ var networkCommands = [
   }
 ];
 
-// lib/tools/app/commands/rest.js
+// src/tools/app/commands/rest.ts
 import { existsSync as existsSync10 } from "node:fs";
 import { join as join10 } from "node:path";
 var METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]);
@@ -5625,8 +5252,7 @@ function resolveTarget(raw) {
   } catch {
     throw new ToolError(EXIT.usage, `"${raw}" is not an ARM path (starting with /subscriptions or /providers) or an https URL.`);
   }
-  if (parsed.protocol !== "https:")
-    throw new ToolError(EXIT.usage, "Only https URLs are allowed.");
+  if (parsed.protocol !== "https:") throw new ToolError(EXIT.usage, "Only https URLs are allowed.");
   const host = parsed.host.toLowerCase();
   const kind = host === "management.azure.com" ? "arm" : host === "api.loganalytics.io" ? "logs" : /\.scm\.([a-z0-9-]+\.)?azurewebsites\.net$/.test(host) ? "scm" : void 0;
   if (!kind) {
@@ -5637,10 +5263,8 @@ function resolveTarget(raw) {
 }
 function templateRegex(template) {
   const pattern = template.split(/(\{[^}]+\})/).map((part) => {
-    if (part === "{resourceUri}" || part === "{scope}")
-      return ".+";
-    if (/^\{[^}]+\}$/.test(part))
-      return "[^/]+";
+    if (part === "{resourceUri}" || part === "{scope}") return ".+";
+    if (/^\{[^}]+\}$/.test(part)) return "[^/]+";
     return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }).join("");
   return new RegExp(`^${pattern}$`, "i");
@@ -5653,10 +5277,8 @@ function literalLength(template) {
   return template.replace(/\{[^}]+\}/g, "").length;
 }
 function isReadRequest(method, path) {
-  if (method === "GET" || method === "HEAD")
-    return true;
-  if (method !== "POST")
-    return false;
+  if (method === "GET" || method === "HEAD") return true;
+  if (method !== "POST") return false;
   return /\/list[a-z]*$/i.test(path) || /\/query$/i.test(path) || /\/Microsoft\.ResourceGraph\/resources$/i.test(path);
 }
 var COLLECTION_PUT = /\/config\/(appsettings|connectionstrings|authsettingsv2|web|azurestorageaccounts|metadata)$/i;
@@ -5670,14 +5292,12 @@ function planFindings(method, path) {
       fix: "Read the current values first (for app settings: `rest POST <app>/config/appsettings/list`), merge, then send the full set. Prefer `settings set` when available."
     });
   }
-  if (method === "DELETE")
-    findings.push({ severity: "warning", code: "Delete", message: "DELETE is R2: state what stops working and how to roll back before asking for approval." });
+  if (method === "DELETE") findings.push({ severity: "warning", code: "Delete", message: "DELETE is R2: state what stops working and how to roll back before asking for approval." });
   return findings;
 }
 async function readBody(args, context) {
   const source2 = stringFlag(args, "body-file");
-  if (source2 === void 0)
-    return void 0;
+  if (source2 === void 0) return void 0;
   const text = await context.readInput(source2);
   try {
     return JSON.parse(text);
@@ -5689,8 +5309,7 @@ function buildUrl2(target, args, method, context) {
   const params = [];
   for (const pair of listFlag(args, "query")) {
     const eq = pair.indexOf("=");
-    if (eq <= 0)
-      throw new ToolError(EXIT.usage, `--query must look like name=value, got "${pair}".`);
+    if (eq <= 0) throw new ToolError(EXIT.usage, `--query must look like name=value, got "${pair}".`);
     params.push(`${encodeURIComponent(pair.slice(0, eq))}=${encodeURIComponent(pair.slice(eq + 1))}`);
   }
   const hasVersion = /[?&]api-version=/i.test(target.url);
@@ -5705,22 +5324,19 @@ function buildUrl2(target, args, method, context) {
     }
     params.unshift(`api-version=${encodeURIComponent(version)}`);
   }
-  if (params.length === 0)
-    return target.url;
+  if (params.length === 0) return target.url;
   return `${target.url}${target.url.includes("?") ? "&" : "?"}${params.join("&")}`;
 }
 function fitOutput(body) {
   const size = JSON.stringify(body ?? null).length;
-  if (size <= MAX_OUTPUT_CHARS)
-    return { body, findings: [] };
+  if (size <= MAX_OUTPUT_CHARS) return { body, findings: [] };
   if (body && typeof body === "object" && Array.isArray(body.value)) {
     const items = body.value;
     const kept = [];
     let used = 0;
     for (const item of items) {
       used += JSON.stringify(item).length;
-      if (used > MAX_OUTPUT_CHARS)
-        break;
+      if (used > MAX_OUTPUT_CHARS) break;
       kept.push(item);
     }
     return {
@@ -5749,6 +5365,7 @@ var restCommands = [
       const body = await readBody(args, context);
       const url = buildUrl2(target, args, method, context);
       const display = scrubText(url.replace(ARM_ENDPOINT, ""));
+      const waitSeconds = read ? 0 : intFlag(args, "wait", 120, 1800);
       if (!read) {
         const plan = { risk: method === "DELETE" ? "R2" : "R1", impact: `${method} ${display}`, steps: [{ action: "request", method, url: display, body }] };
         requireApproval(args, `rest ${method} ${rawUrl}`, plan, planFindings(method, target.path));
@@ -5757,29 +5374,33 @@ var restCommands = [
       try {
         response = await context.client.send(method, url, target.resource, { body, idempotent: read });
       } catch (error) {
-        if (!read && isOutcomeUnknown(error))
-          throw outcomeUnknown(error, `${method} ${display}`, "changes --app <app> --since 15m` or `rest GET <resource>");
+        if (!read && isOutcomeUnknown(error)) throw outcomeUnknown(error, `${method} ${display}`, "changes --app <app> --since 15m` or `rest GET <resource>");
         throw error;
       }
       const findings = [];
       let finalBody = response.body;
-      let operationStatus;
-      if (!read && (response.status === 201 || response.status === 202) && (response.headers["azure-asyncoperation"] || response.headers.location)) {
-        const waitSeconds = intFlag(args, "wait", 120, 1800);
-        const result3 = await context.client.poll(response, target.resource, waitSeconds * 1e3);
-        operationStatus = result3.status;
+      let operationStatus2;
+      if (!read) {
+        const resourceUrl = target.kind === "arm" && (method === "PUT" || method === "PATCH") ? url : void 0;
+        const result3 = await context.client.poll(response, target.resource, waitSeconds * 1e3, resourceUrl);
+        if (result3.pollUrl || !result3.done) operationStatus2 = result3.status;
         if (!result3.done) {
-          findings.push({ severity: "warning", code: "OperationPending", message: `Still running after ${waitSeconds}s.`, fix: `Check later with \`rest GET ${scrubText(result3.pollUrl ?? "")}\`. Do not resend the write.` });
+          findings.push({
+            severity: "warning",
+            code: "OperationPending",
+            message: result3.pollUrl ? `Still running after ${waitSeconds}s.` : "Not confirmed complete; Azure did not provide a polling endpoint.",
+            fix: result3.pollUrl ? `Check later with \`rest GET ${scrubText(result3.pollUrl)}\`. Do not resend the write.` : "Check the resource later. Do not resend the write."
+          });
         } else if (result3.status !== "Succeeded") {
           throw new ToolError(EXIT.azure, `${method} ${display} finished with status ${result3.status}.`, { data: redactResponse(target.path, result3.body) });
-        } else if (result3.body !== void 0 && response.headers.location && !response.headers["azure-asyncoperation"]) {
+        } else if (result3.body !== void 0 && result3.pollUrl && !response.headers["azure-asyncoperation"]) {
           finalBody = result3.body;
         }
       }
       const fitted = fitOutput(redactResponse(target.path, finalBody));
       return {
-        summary: `${method} ${display} -> ${response.status}${operationStatus ? ` (${operationStatus})` : ""}.`,
-        data: { status: response.status, operationStatus, body: fitted.body },
+        summary: `${method} ${display} -> ${response.status}${operationStatus2 ? ` (${operationStatus2})` : ""}.`,
+        data: { status: response.status, operationStatus: operationStatus2, body: fitted.body },
         findings: [...findings, ...fitted.findings],
         next: read || boolFlag(args, "lean") ? [] : ["Verify the change with one GET of the resource; do not repeat the write."]
       };
@@ -5787,7 +5408,7 @@ var restCommands = [
   }
 ];
 
-// lib/tools/app/commands/slots.js
+// src/tools/app/commands/slots.ts
 var SWAP_WAIT_MS = 9e5;
 var HOST_POLL_MS = 1e4;
 var RESYNC_WAIT_MS = 2e4;
@@ -5803,16 +5424,13 @@ async function contentShareOf(client, target) {
 }
 async function activeBuild(client, site) {
   const scm = site && scmHost(site);
-  if (!scm)
-    return void 0;
+  if (!scm) return void 0;
   const deployments = await tryRead(() => client.request("GET", `https://${scm}/api/deployments`, SCM_RESOURCE));
   return deployments?.find((item) => item.active)?.id;
 }
 function sharedShareFindings(states) {
   const byShare = /* @__PURE__ */ new Map();
-  for (const state of states)
-    if (state.contentShare)
-      byShare.set(state.contentShare, [...byShare.get(state.contentShare) ?? [], state.name]);
+  for (const state of states) if (state.contentShare) byShare.set(state.contentShare, [...byShare.get(state.contentShare) ?? [], state.name]);
   return [...byShare.values()].filter((names) => names.length > 1).map((names) => ({
     severity: "warning",
     code: "SharedContentShare",
@@ -5891,27 +5509,23 @@ var slotsCommands = [
     handler: async (args, context) => {
       const { client, sleep } = context;
       const source2 = stringFlag(args, "slot");
-      if (!source2 || source2.toLowerCase() === "production")
-        throw new ToolError(EXIT.usage, "Pass the source slot with --slot, for example --slot staging. Production is the default --target.");
+      if (!source2 || source2.toLowerCase() === "production") throw new ToolError(EXIT.usage, "Pass the source slot with --slot, for example --slot staging. Production is the default --target.");
       const targetName = stringFlag(args, "target") ?? "production";
-      if (targetName.toLowerCase() === source2.toLowerCase())
-        throw new ToolError(EXIT.usage, "--slot and --target must differ.");
+      if (targetName.toLowerCase() === source2.toLowerCase()) throw new ToolError(EXIT.usage, "--slot and --target must differ.");
       const waitMs = intFlag(args, "wait", SWAP_WAIT_MS / 1e3, 1800) * 1e3;
       const from = await appTarget(client, args);
       const to = withSlot(productionOf(from), targetName);
       const command = `slots swap ${from.ref}${to.slot ? ` --target ${to.slot}` : ""}`;
       const [before, after] = await Promise.all([readSlot(client, from), readSlot(client, to)]);
       const findings = sharedShareFindings([{ name: slotName(from), contentShare: before.contentShare }, { name: slotName(to), contentShare: after.contentShare }]);
-      if (!before.site)
-        throw new ToolError(EXIT.usage, `Slot ${from.label} was not found.`, { next: [`Run \`slots list --app ${from.name}\`.`] });
+      if (!before.site) throw new ToolError(EXIT.usage, `Slot ${from.label} was not found.`, { next: [`Run \`slots list --app ${from.name}\`.`] });
       if (before.host?.state !== "Running") {
         throw new ToolError(EXIT.precheck, `${from.label} host is ${before.host?.state ?? "unreachable"}; swapping it would put a broken build into ${slotName(to)}.`, {
           findings,
           next: [`Fix the source first: \`host status ${from.ref}\`, \`logs query ${from.ref} --preset errors\`.`]
         });
       }
-      if (after.host?.state !== "Running")
-        findings.push({ severity: "warning", code: "TargetHostNotRunning", message: `${to.label} host is ${after.host?.state ?? "unreachable"} before the swap.` });
+      if (after.host?.state !== "Running") findings.push({ severity: "warning", code: "TargetHostNotRunning", message: `${to.label} host is ${after.host?.state ?? "unreachable"} before the swap.` });
       const step2 = { action: `swap ${slotName(from)} into ${slotName(to)}`, method: "POST", url: `${from.id}/slotsswap?api-version=${WEB_API_VERSION}`, body: { targetSlot: slotName(to), preserveVnet: true } };
       requireApproval(args, command, {
         risk: "R2",
@@ -5928,15 +5542,12 @@ var slotsCommands = [
       const hosts = await Promise.all([from, to].map((target) => waitFor(() => tryRead(() => readHostStatus(client, target)), (value) => value.state === "Running", { sleep, waitMs: 18e4, intervalMs: HOST_POLL_MS })));
       builds.after[slotName(to)] = await activeBuild(client, targetSite);
       builds.after[slotName(from)] = await activeBuild(client, before.site);
-      if (!swapRecorded)
-        findings.push({ severity: "warning", code: "SwapNotRecorded", message: `${to.label} does not show this swap in slotSwapStatus yet (${JSON.stringify(status ?? null)}).`, fix: `Do not swap again. Run \`slots list --app ${from.name}\` in a minute.` });
+      if (!swapRecorded) findings.push({ severity: "warning", code: "SwapNotRecorded", message: `${to.label} does not show this swap in slotSwapStatus yet (${JSON.stringify(status ?? null)}).`, fix: `Do not swap again. Run \`slots list --app ${from.name}\` in a minute.` });
       const moved = builds.before[slotName(from)] && builds.after[slotName(to)] ? builds.before[slotName(from)] === builds.after[slotName(to)] : void 0;
-      if (moved === false)
-        findings.push({ severity: "warning", code: "BuildNotMoved", message: `${slotName(to)} now reports build ${builds.after[slotName(to)]}, expected ${builds.before[slotName(from)]}.`, fix: "Check `deployments list` on both slots." });
+      if (moved === false) findings.push({ severity: "warning", code: "BuildNotMoved", message: `${slotName(to)} now reports build ${builds.after[slotName(to)]}, expected ${builds.before[slotName(from)]}.`, fix: "Check `deployments list` on both slots." });
       hosts.forEach((host, index) => {
         const target = index === 0 ? from : to;
-        if (!host.done)
-          findings.push({ severity: "error", code: "HostNotRunning", message: `${target.label} host is ${host.value?.state ?? "unreachable"} after the swap.`, fix: `Run \`host status ${target.ref}\` and \`logs query ${target.ref} --preset errors\`.` });
+        if (!host.done) findings.push({ severity: "error", code: "HostNotRunning", message: `${target.label} host is ${host.value?.state ?? "unreachable"} after the swap.`, fix: `Run \`host status ${target.ref}\` and \`logs query ${target.ref} --preset errors\`.` });
       });
       findings.push(...await keyVaultFindings(client, to), ...await keyVaultFindings(client, from));
       let checks;
@@ -5952,8 +5563,7 @@ var slotsCommands = [
             outcome = await tryRead(() => invokeFunction(context, target, checkFunction, {}));
             resynced = true;
             const fixed = !outcome?.findings.some((finding) => finding.code === "KeyRejected");
-            if (fixed)
-              findings.push({ severity: "info", code: "KeysResynced", message: `${target.label} rejected its keys after the swap; syncing triggers fixed it.` });
+            if (fixed) findings.push({ severity: "info", code: "KeysResynced", message: `${target.label} rejected its keys after the swap; syncing triggers fixed it.` });
           }
           checks.push({ slot: slotName(target), status: outcome?.result.status, elapsedMs: outcome?.result.elapsedMs, body: outcome?.result.body, ...resynced ? { resynced } : {} });
           findings.push(...outcome?.findings ?? []);
@@ -5970,11 +5580,11 @@ var slotsCommands = [
   }
 ];
 
-// lib/tools/app/commands/templates.js
+// src/tools/app/commands/templates.ts
 import { existsSync as existsSync11, mkdirSync as mkdirSync4, readdirSync as readdirSync7, writeFileSync as writeFileSync4 } from "node:fs";
 import { dirname as dirname2, join as join11, relative as relative4, resolve as resolve6, sep as sep2 } from "node:path";
 
-// lib/tools/app/tarball.js
+// src/tools/app/tarball.ts
 import { gunzipSync as gunzipSync2 } from "node:zlib";
 var BLOCK = 512;
 var MAX_UNPACKED_BYTES = 256 * 1024 * 1024;
@@ -5993,15 +5603,12 @@ function paxPath(data) {
   let path;
   while (offset < data.length) {
     const space = data.indexOf(32, offset);
-    if (space === -1)
-      break;
+    if (space === -1) break;
     const length = Number(data.subarray(offset, space).toString("utf-8"));
-    if (!Number.isInteger(length) || length <= 0)
-      break;
+    if (!Number.isInteger(length) || length <= 0) break;
     const record = data.subarray(space + 1, offset + length - 1).toString("utf-8");
     const eq = record.indexOf("=");
-    if (eq !== -1 && record.slice(0, eq) === "path")
-      path = record.slice(eq + 1);
+    if (eq !== -1 && record.slice(0, eq) === "path") path = record.slice(eq + 1);
     offset += length;
   }
   return path;
@@ -6021,8 +5628,7 @@ function extractTarGz(archive, folder) {
   let nextPath;
   while (offset + BLOCK <= tar.length) {
     const header = tar.subarray(offset, offset + BLOCK);
-    if (header.every((byte) => byte === 0))
-      break;
+    if (header.every((byte) => byte === 0)) break;
     const size = readOctal(header, 124, 12);
     const type = String.fromCharCode(header[156] || 48);
     const data = tar.subarray(offset + BLOCK, offset + BLOCK + size);
@@ -6035,31 +5641,26 @@ function extractTarGz(archive, folder) {
       nextPath = readString(data, 0, data.length);
       continue;
     }
-    if (type === "g")
-      continue;
+    if (type === "g") continue;
     const ustarPrefix = readString(header, 345, 155);
     const name = nextPath ?? (ustarPrefix ? `${ustarPrefix}/${readString(header, 0, 100)}` : readString(header, 0, 100));
     nextPath = void 0;
-    if (type !== "0" && type !== "7")
-      continue;
+    if (type !== "0" && type !== "7") continue;
     const withoutTop = name.split("/").slice(1).join("/");
     const relative5 = safeRelative(withoutTop);
-    if (!relative5)
-      continue;
+    if (!relative5) continue;
     let path = relative5;
     if (prefix) {
-      if (!relative5.startsWith(`${prefix}/`))
-        continue;
+      if (!relative5.startsWith(`${prefix}/`)) continue;
       path = relative5.slice(prefix.length + 1);
     }
     files.push({ path, content: Buffer.from(data) });
-    if (files.length > MAX_FILES2)
-      throw new Error(`The template archive has more than ${MAX_FILES2} files.`);
+    if (files.length > MAX_FILES2) throw new Error(`The template archive has more than ${MAX_FILES2} files.`);
   }
   return files;
 }
 
-// lib/tools/app/commands/templates.js
+// src/tools/app/commands/templates.ts
 var MANIFEST_SOURCES = [
   { name: "cdn", url: "https://cdn.functions.azure.com/public/templates-manifest/manifest.json" },
   { name: "github", url: "https://raw.githubusercontent.com/Azure/azure-functions-templates/dev/Functions.Templates/Template-Manifest/manifest.json" }
@@ -6114,8 +5715,7 @@ async function fetchManifest(fetch2) {
 function manifestLanguages(raw) {
   const key = raw.toLowerCase();
   const languages2 = MANIFEST_LANGUAGES[key] ?? MANIFEST_LANGUAGES[normalizeLanguage(raw) ?? ""];
-  if (!languages2)
-    throw new ToolError(EXIT.usage, `Unknown --lang "${raw}". Use python, node, typescript, javascript, dotnet, java, go, or powershell.`);
+  if (!languages2) throw new ToolError(EXIT.usage, `Unknown --lang "${raw}". Use python, node, typescript, javascript, dotnet, java, go, or powershell.`);
   return languages2;
 }
 function isHostedSkills(template) {
@@ -6133,8 +5733,7 @@ function suggestions(templates, id) {
 }
 function tarballUrl(template) {
   const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(template.repositoryUrl);
-  if (!match)
-    throw new ToolError(EXIT.unsupported, `Template ${template.id} is not hosted on github.com (${template.repositoryUrl}).`);
+  if (!match) throw new ToolError(EXIT.unsupported, `Template ${template.id} is not hosted on github.com (${template.repositoryUrl}).`);
   const ref = (template.gitRef || "HEAD").split("/").map(encodeURIComponent).join("/");
   return `https://codeload.github.com/${match[1]}/${match[2]}/tar.gz/${ref}`;
 }
@@ -6154,12 +5753,10 @@ function hasContent(dir) {
   return existsSync11(dir) && readdirSync7(dir).some((entry) => !IGNORED_ENTRIES.has(entry));
 }
 function fillPlaceholders(files, language, version) {
-  if (!version)
-    return files;
+  if (!version) return files;
   const names = ["runtimeVersion", ...PLACEHOLDERS[language] ?? []];
   return files.map((file) => {
-    if (file.content.includes(0))
-      return file;
+    if (file.content.includes(0)) return file;
     const text = file.content.toString("utf-8");
     const filled = names.reduce((current, name) => current.split(`{{${name}}}`).join(version), text);
     return filled === text ? file : { ...file, content: Buffer.from(filled, "utf-8") };
@@ -6168,10 +5765,8 @@ function fillPlaceholders(files, language, version) {
 function writeAll(target, files) {
   for (const file of files) {
     const path = resolve6(target, file.path);
-    if (!path.startsWith(target + sep2))
-      throw new ToolError(EXIT.failed, `Refusing to write outside ${target}: ${file.path}`);
-    if (existsSync11(path))
-      throw new ToolError(EXIT.precheck, `${relative4(target, path)} already exists; nothing was overwritten.`);
+    if (!path.startsWith(target + sep2)) throw new ToolError(EXIT.failed, `Refusing to write outside ${target}: ${file.path}`);
+    if (existsSync11(path)) throw new ToolError(EXIT.precheck, `${relative4(target, path)} already exists; nothing was overwritten.`);
   }
   for (const file of files) {
     const path = resolve6(target, file.path);
@@ -6199,19 +5794,17 @@ var templatesCommands = [
       const matches = manifest.templates.filter((template) => (!languages2 || languages2.includes(template.language)) && (!resource || template.resource?.toLowerCase() === resource) && (!iac || template.iac?.toLowerCase() === iac) && words.every((word) => searchable(template).includes(word)));
       const hidden = matches.filter(isHostedSkills).length;
       const visible = matches.filter((template) => !isHostedSkills(template)).sort(byPriority);
-      const shown2 = boolFlag(args, "all") ? visible : visible.slice(0, LIST_LIMIT);
+      const shown = boolFlag(args, "all") ? visible : visible.slice(0, LIST_LIMIT);
       const findings = [];
-      if (hidden)
-        findings.push({ severity: "info", code: "HostedSkillsTemplatesHidden", message: `${hidden} Hosted Skills template(s) hidden; use the Hosted Skills skill for those.` });
-      if (shown2.length < visible.length)
-        findings.push({ severity: "info", code: "Truncated", message: `Showing ${shown2.length} of ${visible.length}; narrow with --lang, --resource, or --search, or pass --all.` });
+      if (hidden) findings.push({ severity: "info", code: "HostedSkillsTemplatesHidden", message: `${hidden} Hosted Skills template(s) hidden; use the Hosted Skills skill for those.` });
+      if (shown.length < visible.length) findings.push({ severity: "info", code: "Truncated", message: `Showing ${shown.length} of ${visible.length}; narrow with --lang, --resource, or --search, or pass --all.` });
       const runtimeVersions = Object.fromEntries(Object.entries(manifest.runtimeVersions).filter(([name]) => !languages2 || languages2.includes(name)));
       return {
         summary: `${visible.length} template(s) match (manifest ${manifest.version}).`,
         data: {
           manifest: { version: manifest.version, source: manifest.source },
           runtimeVersions,
-          templates: shown2.map((template) => ({
+          templates: shown.map((template) => ({
             id: template.id,
             displayName: template.displayName,
             language: template.language,
@@ -6237,8 +5830,7 @@ var templatesCommands = [
     ],
     handler: async (args, context) => {
       const id = args.positionals[0];
-      if (!id)
-        throw new ToolError(EXIT.usage, "Missing template id. Run `templates list` to find one.");
+      if (!id) throw new ToolError(EXIT.usage, "Missing template id. Run `templates list` to find one.");
       const dir = resolve6(stringFlag(args, "dir") ?? process.cwd());
       const manifest = await fetchManifest(context.fetch);
       const template = manifest.templates.find((entry) => entry.id === id);
@@ -6261,8 +5853,7 @@ var templatesCommands = [
         findings.push({ severity: "warning", code: "RuntimeVersionUnknown", message: `${template.language} ${runtimeVersion} is not in the manifest's supported list (${versions.supported.join(", ")}).` });
       }
       const files = fillPlaceholders(await download(context.fetch, template), template.language, runtimeVersion);
-      if (!files.length)
-        throw new ToolError(EXIT.failed, `Template ${template.id} has no files under "${template.folderPath}".`);
+      if (!files.length) throw new ToolError(EXIT.failed, `Template ${template.id} has no files under "${template.folderPath}".`);
       const dryRun = boolFlag(args, "dry-run");
       if (!dryRun) {
         mkdirSync4(target, { recursive: true });
@@ -6293,7 +5884,7 @@ var templatesCommands = [
   }
 ];
 
-// lib/tools/app/cli.js
+// src/tools/app/cli.ts
 var COMMANDS = [...envCommands, ...templatesCommands, ...localCommands, ...infraCommands, ...deployCommands, ...docsCommands, ...readCommands, ...checkCommands, ...monitorCommands, ...logStreamCommands, ...invokeCommands, ...settingsCommands, ...opsCommands, ...deleteCommands, ...slotsCommands, ...networkCommands, ...restCommands];
 var BOOLEAN_FLAGS = /* @__PURE__ */ new Set(["lean", "help", "approve", "all", "full", "create-subnet", "create-vnet", "connection-string", "sticky", "stage", "dry-run", "start-azurite", "keep-azurite", "no-install", "offline", "delete-empty-plan"]);
 var FALLBACK = [
@@ -6310,8 +5901,7 @@ function findCommand(positionals) {
   for (const words of [2, 1]) {
     const name = positionals.slice(0, words).join(" ");
     const spec = COMMANDS.find((command) => command.name === name);
-    if (spec)
-      return { spec, rest: positionals.slice(words) };
+    if (spec) return { spec, rest: positionals.slice(words) };
   }
   return void 0;
 }
@@ -6337,8 +5927,7 @@ function distance(a, b) {
 function checkFlags(spec, flags) {
   const allowed = allowedFlags(spec);
   const unknown = [...flags.keys()].filter((name) => !allowed.has(name));
-  if (!unknown.length)
-    return;
+  if (!unknown.length) return;
   const hints = unknown.map((name) => {
     const close = [...allowed].filter((candidate) => candidate.startsWith(name) || name.startsWith(candidate) || distance(name, candidate) <= 2);
     return close.length ? `--${name} (did you mean --${close.join(" or --")}?)` : `--${name}`;
@@ -6388,15 +5977,13 @@ function azureNext(command) {
   return command.startsWith("docs") || command.startsWith("api") ? [] : ["Follow the findings. For a read, you may retry once with `rest GET <path>`. Never resend a write until `changes` or a GET shows it did not apply."];
 }
 
-// lib/tools/app/main.js
+// src/tools/app/main.ts
 var referencesDir = process.env.FUNCTIONS_APP_REFERENCES_DIR ?? fileURLToPath(new URL("../references/", import.meta.url));
 var assetsDir = process.env.FUNCTIONS_APP_ASSETS_DIR ?? fileURLToPath(new URL("../assets/", import.meta.url));
 async function readInput(source2) {
-  if (source2 !== "-")
-    return readFile(source2, "utf-8");
+  if (source2 !== "-") return readFile(source2, "utf-8");
   const chunks = [];
-  for await (const chunk of process.stdin)
-    chunks.push(Buffer.from(chunk));
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks).toString("utf-8");
 }
 if (typeof fetch !== "function") {

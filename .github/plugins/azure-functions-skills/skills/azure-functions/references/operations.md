@@ -21,17 +21,18 @@ Slot paths: use `{slotSite}` in place of `{site}` to restart, stop, start, or sy
 
 Rules:
 
-- **Stop** makes every trigger and endpoint unavailable. State the outage before approval.
+- **Stop** takes the Functions host offline. ARM management remains available. SCM stop
+  state is separate (`scmSiteAlsoStopped`); SCM reachability does not prove host health.
 - **Swap into production** changes what users run. Before approval, run `slots list` and show the
   source slot's last deployment, slot-sticky settings (`settings set --sticky` to add one), and the
   rollback: the same swap again (source slot → `production`).
-- Slots created with `--configuration-source` copy `WEBSITE_CONTENTSHARE`; `slots list` reports
-  `SharedContentShare`. Give each slot its own share (sticky) before deploying to it.
-- Each slot has its own managed identity; Key Vault references on a slot need their own role
-  assignment. `slots swap` reports `KeyVaultReferenceUnresolved` per slot.
-- `KeyRejected` (401 with a key from ARM) after a swap or deployment: sync that slot's triggers
-  once (`POST {slotSite}/syncfunctiontriggers`), wait 20 seconds, and call again. Restarting does
-  not fix it. Never print key values while investigating; `functions invoke` keeps them hidden.
+- For slots that use Azure Files content storage, check `slots list` for `SharedContentShare`.
+  Use unique shares where required. Do not mark `WEBSITE_CONTENTSHARE` as a slot setting.
+- The default system-assigned identity is slot-specific. To share a user-assigned identity,
+  select it with `keyVaultReferenceIdentity`. Grant the selected identity access via the vault's
+  RBAC or access policy if needed. `slots swap` reports `KeyVaultReferenceUnresolved` per slot.
+- On `KeyRejected` after a swap or deployment, verify the host, slot key, and auth path.
+  The tool can retry once after trigger sync, but recovery is not guaranteed. Never print keys.
 - Always call swap on the **source slot** path with `production` as `targetSlot`. Do not call
   `{site}/slotsswap` with a slot as `targetSlot`: that warms up production with the slot's
   settings instead of warming up the slot.

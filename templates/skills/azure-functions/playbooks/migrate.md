@@ -9,7 +9,7 @@ wait. A request for a report or plan does not authorize code changes.
 ## Steps
 
 1. Inspect the current state. Local: `check project --dir <folder>` and read the project files.
-   Deployed: `check app --app <app>` and `app inspect`. Use `lifecycle --lang <l>` to pick a
+   Deployed: `check app --app <app>` and `app inspect --app <app>`. Use `lifecycle --lang <l>` to pick a
    supported target; do not take versions from old examples. Azure access is not needed for
    local work.
    Distinguish the app's own source and manifest from an `extensions.csproj`, generated
@@ -51,8 +51,10 @@ wait. A request for a report or plan does not authorize code changes.
    behavior and unrelated settings. Update build, IaC, and pipeline files only when the
    migration requires it. Recheck the selected app and project roles before applying or
    resuming a saved conversion. If evidence changes, revise the plan before editing.
-5. Verify: build, existing tests, then `local verify --dir <folder>` (host starts, the expected
-   functions are registered, triggers run). Run `check project` again. Report completed changes,
+5. Verify: build, run existing tests, then use `local verify --dir <folder>` to check host startup
+   and indexing. Check `data.invocation` for the HTTP call, if any. Test non-HTTP delivery and
+   processing separately. Use the language's own local workflow for Java and custom handlers.
+   Run `check project` again. Report completed changes,
    failed checks, and anything not verified, with the recipe's completion IDs when it has them.
 
 ## Language-stage handoff
@@ -70,8 +72,9 @@ apply the recipe's Functions follow-up, and verify again.
 - Local evidence limits what you can claim: a local host run does not prove cloud identity,
   networking, scale, or delivery. Do not claim Azure success from local checks.
 - Do not change the hosting plan, app settings, or deploy as part of the migration. Those are
-  separate approved steps through the configure, deploy, or operate playbooks; use a slot when
-  the user wants to test in Azure first.
+  separate approved steps through the configure, deploy, or operate playbooks. Use a slot for
+  Azure testing only on plans that support slots. On Flex, use a separate test app and consider
+  rolling updates for production.
 - Never print secrets; read settings by name only.
 
 ## Done when

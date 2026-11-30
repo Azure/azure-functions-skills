@@ -2,7 +2,7 @@ import { boolFlag, listFlag, stringFlag, type ParsedArgs } from '../args.js';
 import type { AzureClient, AzureError } from '../azure.js';
 import { detectPlan, type HostingPlan, type Plan, type Site } from '../inspect.js';
 import { EXIT, ToolError, type Finding } from '../output.js';
-import { isKeyVaultReference, redactValue } from '../redact.js';
+import { isKeyVaultReference } from '../redact.js';
 import { WEB_API_VERSION, type AppTarget } from '../target.js';
 import { appTarget, isOutcomeUnknown, outcomeUnknown, requireApproval, tryRead, waitFor, type PlanStep } from './common.js';
 import type { CommandSpec, ToolContext } from './types.js';
@@ -45,10 +45,6 @@ type Collection = Record<string, string | ConnectionString>;
 interface Change {
   name: string;
   action: 'add' | 'update' | 'remove' | 'unchanged';
-  /** Redacted new value; omitted for removals. */
-  value?: string;
-  /** Redacted previous value, only for updates. */
-  previous?: string;
 }
 
 function valueOf(entry: string | ConnectionString | undefined): string | undefined {
@@ -61,14 +57,8 @@ function sameEntry(a: string | ConnectionString | undefined, b: string | Connect
   return a.value === b.value && a.type.toLowerCase() === b.type.toLowerCase();
 }
 
-function shown(kind: Kind, name: string, entry: string | ConnectionString): string {
-  const value = valueOf(entry) ?? '';
-  if (kind === 'connectionstrings' && !isKeyVaultReference(value)) return '<redacted>';
-  return redactValue(name, value).value;
-}
-
 function listCollection(client: AzureClient, app: AppTarget, kind: Kind): Promise<{ properties: Collection }> {
-  return client.arm('POST', `${app.id}/config/${kind}/list`, WEB_API_VERSION, { idempotent: true });
+  return client.arm('POST', `${app.id}/config/${kind}/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true });
 }
 
 async function hostingPlanOf(client: AzureClient, app: AppTarget): Promise<HostingPlan> {
@@ -95,7 +85,7 @@ async function requestedValues(args: ParsedArgs, context: ToolContext): Promise<
   }
   for (const pair of listFlag(args, 'set')) {
     const eq = pair.indexOf('=');
-    if (eq < 1) throw new ToolError(EXIT.usage, `--set expects NAME=VALUE, got "${pair}".`);
+    if (eq < 1) throw new ToolError(EXIT.usage, '--set expects NAME=VALUE.');
     values.set(pair.slice(0, eq), pair.slice(eq + 1));
   }
   if (values.size === 0) throw new ToolError(EXIT.usage, 'Nothing to set. Pass --name <n> --value <v>, --name <n> --value-file <file|->, or --set NAME=VALUE (repeatable).');
@@ -164,9 +154,8 @@ async function applyEdits(
     }
     if (existingName !== undefined) delete merged[existingName];
     merged[existingName ?? name] = next;
-    if (before === undefined) changes.push({ name, action: 'add', value: shown(kind, name, next) });
-    else if (sameEntry(before, next)) changes.push({ name: existingName as string, action: 'unchanged', value: shown(kind, name, next) });
-    else changes.push({ name: existingName as string, action: 'update', value: shown(kind, name, next), previous: shown(kind, name, before) });
+    const action = before === undefined ? 'add' : sameEntry(before, next) ? 'unchanged' : 'update';
+    changes.push({ name: existingName ?? name, action });
   }
 
   const effective = changes.filter(change => change.action !== 'unchanged');
@@ -183,7 +172,7 @@ async function applyEdits(
   });
 
   try {
-    await client.arm('PUT', `${app.id}/config/${kind}`, WEB_API_VERSION, { body: { properties: merged } });
+    await client.arm('PUT', `${app.id}/config/${kind}`, WEB_API_VERSION, { body: { properties: merged }, omitErrorDetails: true });
   } catch (error) {
     if (isOutcomeUnknown(error)) throw outcomeUnknown(error as AzureError, `Update of ${collectionLabel(kind)}`, `settings list ${app.ref}`);
     throw error;
@@ -204,8 +193,8 @@ async function checkKeyVaultReferences(context: ToolContext, app: AppTarget, cha
   const findings: Finding[] = [];
   const statuses: KeyVaultStatus[] = [];
   for (const name of names) {
-    const read = (): Promise<{ properties?: { status?: string; details?: string } } | undefined> =>
-      tryRead(() => context.client.arm('GET', `${app.id}/config/configreferences/appsettings/${encodeURIComponent(name)}`, WEB_API_VERSION));
+    const read = (): Promise<{ properties?: { status?: string } } | undefined> =>
+      tryRead(() => context.client.arm('GET', `${app.id}/config/configreferences/appsettings/${encodeURIComponent(name)}`, WEB_API_VERSION, { omitErrorDetails: true }));
     let status = await read();
     if (status?.properties?.status !== 'Resolved' && !isFinalFailure(status?.properties?.status)) {
       status = (await waitFor(read, value => value.properties?.status === 'Resolved' || isFinalFailure(value.properties?.status), { sleep: context.sleep, waitMs: KV_WAIT_MS, intervalMs: KV_POLL_MS })).value ?? status;
@@ -213,7 +202,7 @@ async function checkKeyVaultReferences(context: ToolContext, app: AppTarget, cha
     const state = status?.properties?.status;
     statuses.push({ name, status: state ?? 'Unknown' });
     if (state !== 'Resolved') {
-      findings.push({ severity: 'error', code: 'KeyVaultReferenceUnresolved', message: `${name}: ${state ?? 'status unavailable'}. ${status?.properties?.details ?? ''}`.trim(), fix: 'Grant the app identity "Key Vault Secrets User" on the vault (separate approval), check the secret URI and vault network access, then run `settings list`.' });
+      findings.push({ severity: 'error', code: 'KeyVaultReferenceUnresolved', message: `${name}: ${state ?? 'status unavailable'}.`, fix: 'Grant the app identity "Key Vault Secrets User" on the vault (separate approval), check the secret URI and vault network access, then run `settings list`.' });
     }
   }
   return { findings, statuses };

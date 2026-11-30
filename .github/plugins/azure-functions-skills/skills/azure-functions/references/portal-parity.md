@@ -31,7 +31,7 @@ The v2 goal: every routine Azure Functions portal task can be done from the codi
 | Start, Stop, Restart | Operations | operations.md |
 | Swap | Operations | operations.md |
 | Code + Test / Test and Run | Operations | operations.md |
-| Log stream | Gap | Use narrow Application Insights queries (inspection.md §7) |
+| Log stream | Partial | Kudu streaming on eligible plans. Use Application Insights Live Metrics when configured or native streams for direct Container Apps. See inspection.md §7. |
 | Networking (view, connectivity diagnosis) | Inspection | networking.md §1, §2 |
 | Networking > VNet integration, outbound routing | Authoring | networking.md §3 to §5 |
 | Networking > Access restrictions, public network access | Authoring | networking.md §6 |

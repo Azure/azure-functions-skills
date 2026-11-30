@@ -50,8 +50,9 @@ work. Errors in a running app go to the diagnose playbook instead.
 - Read only. Propose each fix with its risk tier; apply it through the matching playbook
   (configure, network, deploy) only after the user agrees. `docs get review/remediation-patterns`
   lists the fix type, approval rule, and validation for each kind of change.
-- `lifecycle` data comes from live ARM stacks when reachable, else the published copy, else the
-  bundled snapshot. Say which one (`data.provenance`) when a finding depends on a date.
+- `lifecycle` overlays live ARM language records on the published or bundled base.
+  Host, plan, and bundle data come from the base. `--offline` uses the bundle alone.
+  Report the applicable `data.provenance` when a finding depends on a date.
 
 ## Done when
 

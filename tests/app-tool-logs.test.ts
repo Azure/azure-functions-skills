@@ -34,20 +34,19 @@ function routes(kind: string, chunks: string[], extra: Route[] = []): Route[] {
 }
 
 describe('logs tail', () => {
-  it('turns on Functions file logging on Windows, streams the function log, and drops the banner and duplicate lines', async () => {
+  it('streams Windows function logs without writes or invocation by default', async () => {
     const calls: Call[] = [];
     const result = await runCli(['logs', 'tail', '--app', APP_ID, '--seconds', '20'], deps(fakeFetch(routes('functionapp', [WELCOME, EXECUTING, EXECUTED, EXECUTING, 'storage AccountKey=abc123 failed\n']), calls), { sleep }));
     const out = envelope(result.output);
     expect(result.exitCode).toBe(EXIT.ok);
-    const sentinel = calls.find(call => call.url === SENTINEL);
-    expect(sentinel?.method).toBe('PUT');
-    expect(sentinel?.headers?.['If-Match']).toBe('*');
+    expect(calls.map(call => call.method)).not.toContain('PUT');
+    expect(calls.every(call => call.method === 'GET' && !call.url.includes('/functions/'))).toBe(true);
     expect(calls.some(call => call.url === `https://${SCM}/api/logstream/application/functions`)).toBe(true);
     const data = out.data as { lines: string[]; instances: { count: number }; debugMode: string; seconds: number };
     expect(data.lines).toEqual([EXECUTING.trim(), EXECUTED.trim(), 'storage AccountKey=<redacted> failed']);
     expect(data.instances.count).toBe(2);
     expect(data.seconds).toBe(20);
-    expect(data.debugMode).toMatch(/15 min/);
+    expect(data.debugMode).toMatch(/not changed/);
     expect(JSON.stringify(out)).not.toContain('abc123');
     expect(JSON.stringify(out)).not.toContain('secret-token');
   });
@@ -62,7 +61,10 @@ describe('logs tail', () => {
     expect(data.invoke).toMatchObject({ function: 'Hello', status: 200 });
     expect(data.lines).toHaveLength(2);
     const stream = calls.findIndex(call => call.url.includes('/api/logstream'));
-    const invoke = calls.findIndex(call => call.url === 'https://func-demo.azurewebsites.net/api/hello');
+    const invocations = calls.filter(call => call.url === 'https://func-demo.azurewebsites.net/api/hello');
+    expect(invocations).toHaveLength(1);
+    expect(calls.find(call => call.url === SENTINEL)).toMatchObject({ method: 'PUT', headers: { 'If-Match': '*' } });
+    const invoke = calls.indexOf(invocations[0]);
     expect(invoke).toBeGreaterThan(stream);
   });
 

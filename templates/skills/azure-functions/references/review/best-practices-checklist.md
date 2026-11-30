@@ -6,19 +6,19 @@ Use this checklist after collecting evidence with the tool: `check app`, `app in
 
 - Functions host is v4.
 - Language runtime is supported and current enough for the selected stack.
-- .NET apps prefer isolated worker for new or modernized apps.
+- .NET in-process support ended on 2026-11-10. Report it as unsupported and recommend isolated worker.
 - JavaScript/TypeScript apps use the v4 programming model when practical.
 - Python apps use the v2 programming model when practical.
 - Python Function Apps run on Linux.
 - Apps using the Go worker pin a published compatible release rather than tracking `main`. Record acceptance for preview hosting and extensions separately.
-- Go apps propagate panics from user-started goroutines as errors, because an unrecovered goroutine panic terminates the worker and fails every concurrent invocation on it.
+- Go apps join invocation-critical goroutines and return their failures. Recover panics in user-started goroutines to avoid terminating the worker.
 - Apps using the Go worker run on Linux Flex Consumption (GA) or on Linux Elastic Premium or Dedicated with confirmed preview availability and acceptance.
 - Durable Functions workloads consider Durable Task Scheduler when appropriate.
-- Go Durable orchestrations and activities are in preview through `middleware/durabletask`, which requires Go 1.25+ and Durable Task extension 3.15.0+. Entities are unsupported. Do not introduce Durable implicitly during a migration.
+- Verify Go Durable availability on the target. See the [Go worker reference](../go-worker.md) for requirements. Do not introduce Durable implicitly during a migration.
 
 ## Host and app configuration
 
-- Flex Consumption: the platform manages the host version, and the language comes from `functionAppConfig.runtime` (name and version). Do not flag a missing `FUNCTIONS_EXTENSION_VERSION` or `FUNCTIONS_WORKER_RUNTIME`; flag those settings if they are present, because Flex rejects them.
+- Flex Consumption: the platform manages the host version. Code packages select the language and version in `functionAppConfig.runtime`. The worker-only container preview uses `deployment.storage.type=Registry` and omits `runtime`. Do not set `FUNCTIONS_EXTENSION_VERSION` or `FUNCTIONS_WORKER_RUNTIME` manually. A platform-managed value in readback is not proof of a rejected write.
 - Other plans: `FUNCTIONS_EXTENSION_VERSION` is configured for Functions v4.
 - Other plans: `FUNCTIONS_WORKER_RUNTIME` matches the deployed model. The Go worker uses `native`, not `go` or `golang`. A Go custom handler keeps `custom` until an approved migration.
 - Non-.NET apps use extension bundle `[4.*, 5.0.0)` unless there is a justified exception. Go is a non-.NET runtime, so this applies to Go as well.
@@ -39,7 +39,7 @@ Use this checklist after collecting evidence with the tool: `check app`, `app in
 
 - Managed identity is enabled when the app accesses Azure resources.
 - Identity-based connections are preferred over raw connection strings where supported.
-- `AzureWebJobsStorage` identity-based settings include the required service URIs and credential settings.
+- Identity-based host storage can use `AzureWebJobsStorage__accountName` with standard Azure DNS. Use service URIs for sovereign clouds or custom DNS, and check credential settings for the selected identity.
 - Storage, Event Hubs, Service Bus, Key Vault, App Configuration, and Durable Task Scheduler role assignments follow least privilege.
 - RBAC changes are proposed separately and require approval before execution.
 

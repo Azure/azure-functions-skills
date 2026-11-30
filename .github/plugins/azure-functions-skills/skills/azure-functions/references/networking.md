@@ -12,22 +12,24 @@ Extra providers and api-versions used only here:
 
 | Provider | api-version |
 | --- | --- |
-| `Microsoft.Network` (virtual networks, subnets, private endpoints, DNS zone groups) | `2024-05-01` |
-| `Microsoft.Network/privateDnsZones` and `.../virtualNetworkLinks` | `2020-06-01` |
-| `Microsoft.Storage/storageAccounts` (read only) | `2023-05-01` |
+| `Microsoft.Network` (virtual networks, subnets, private endpoints, DNS zone groups) | `2026-03-01` |
+| `Microsoft.Network/privateDnsZones` and `.../virtualNetworkLinks` | `2024-06-01` |
+| `Microsoft.Storage/storageAccounts` (Get Properties) | `2026-09-01` |
 
-`{netv}` = `api-version=2024-05-01`, `{dnsv}` = `api-version=2020-06-01`.
+`{netv}` = `api-version=2026-03-01`, `{dnsv}` = `api-version=2024-06-01`.
 
 ## Plan rules
 
-| Plan | VNet integration | Subnet delegation | Minimum subnet | Outbound routing |
+| Plan | VNet integration | Subnet delegation | Subnet sizing | Outbound routing |
 | --- | --- | --- | --- | --- |
-| Flex Consumption | Yes | `Microsoft.App/environments` | `/27` (`/26` for several apps) | All traffic always uses the VNet; do not set `outboundVnetRouting` |
-| Premium, Dedicated | Yes | `Microsoft.Web/serverFarms` | `/28` (`/26` recommended) | `outboundVnetRouting` (below) |
+| Flex Consumption | Yes | `Microsoft.App/environments` | Target `/27` or larger (`/26` for several apps) | All traffic always uses the VNet; do not set `outboundVnetRouting` |
+| Elastic Premium | Yes | `Microsoft.Web/serverFarms` | Baseline `/28`. Use `/24` for Windows or `/26` for Linux (required for portal subnet creation). | `outboundVnetRouting` (below) |
+| Dedicated | Yes | `Microsoft.Web/serverFarms` | Baseline `/28`; use `/26` or larger. | `outboundVnetRouting` (below) |
 | Consumption (legacy) | No | - | - | - |
 
-- The VNet must be in the same region as the app. The subnet must be empty or used only by the
-  same plan (Premium / Dedicated) or by Flex Consumption apps.
+- The VNet must be in the same region as the app. App Service multi-plan subnet join allows
+  eligible plans from the same subscription to share a `/26` or larger subnet. Verify eligibility
+  for Elastic Premium. The bundled tool can enforce stricter sharing checks.
 - Flex Consumption needs the `Microsoft.App` resource provider registered in the subscription.
 - Inbound private endpoints are supported on Flex Consumption, Premium, and Dedicated. Legacy
   Consumption supports neither inbound private endpoints nor VNet integration; recommend Flex.
@@ -38,16 +40,18 @@ Extra providers and api-versions used only here:
 | --- | --- | --- |
 | App | `GET {site}?{av}` | `publicNetworkAccess`, `virtualNetworkSubnetId`, `outboundVnetRouting` (`allTraffic`, `applicationTraffic`, `contentShareTraffic`, `imagePullTraffic`, `backupRestoreTraffic`), `vnetRouteAllEnabled`, `vnetContentShareEnabled`, `httpsOnly`, `hostNameSslStates` |
 | Site config | `GET {site}/config/web?{av}` | `ipSecurityRestrictions`, `ipSecurityRestrictionsDefaultAction`, `scmIpSecurityRestrictions`, `scmIpSecurityRestrictionsDefaultAction`, `scmIpSecurityRestrictionsUseMain`, `vnetRouteAllEnabled` |
-| VNet integration | `GET {site}/networkConfig/virtualNetwork?{av}` | `properties.subnetResourceId`, `properties.swiftSupported` (`404` = none) |
+| VNet integration | `GET {site}/networkConfig/virtualNetwork?{av}` | `properties.subnetResourceId`, `properties.swiftSupported`. For `404`, confirm the app and check `virtualNetworkSubnetId` and the error before inferring no integration. |
 | Integration subnet | `GET <subnetResourceId>?{netv}` | `addressPrefix` / `addressPrefixes`, `delegations[].properties.serviceName`, `networkSecurityGroup.id`, `routeTable.id`, `serviceEndpoints`, `natGateway.id` |
 | Inbound private endpoints | `GET {site}/privateEndpointConnections?{av}` | per item: `properties.privateEndpoint.id`, `properties.privateLinkServiceConnectionState.status`, `properties.ipAddresses` |
 | Private endpoint | `GET <privateEndpointId>?{netv}` | `subnet.id`, `customDnsConfigs`, `privateLinkServiceConnections[].properties.groupIds` |
 | Private DNS for an endpoint | `GET <privateEndpointId>/privateDnsZoneGroups?{netv}` | `privateDnsZoneConfigs[].properties.privateDnsZoneId`, `recordSets` |
 | DNS zone links | `GET <privateDnsZoneId>/virtualNetworkLinks?{dnsv}` | `virtualNetwork.id`, `registrationEnabled`, `virtualNetworkLinkState` |
-| Storage network | `GET <storage account id>?api-version=2023-05-01` | `publicNetworkAccess`, `networkAcls` (`defaultAction`, `bypass`, `virtualNetworkRules`, `ipRules`), `privateEndpointConnections` |
+| Storage network | `GET <storage account id>?api-version=2026-09-01` | `publicNetworkAccess`, `networkAcls` (`defaultAction`, `bypass`, `virtualNetworkRules`, `ipRules`), `privateEndpointConnections` |
 
-- Find the storage account from `AzureWebJobsStorage` / `AzureWebJobsStorage__accountName` (names
-  only; never print the connection string) and, on Flex, `functionAppConfig.deployment.storage`.
+- Identify host storage from `AzureWebJobsStorage`, `AzureWebJobsStorage__accountName`, or
+  `AzureWebJobsStorage__blobServiceUri`, `__queueServiceUri`, and `__tableServiceUri`. Never print
+  the connection string. Flex `functionAppConfig.deployment.storage` is separate and can use
+  another account.
 - Show access restriction rules as a table: `priority`, `name`, `action`, and one of `ipAddress`,
   `tag` + `ipAddress` (service tag), or `vnetSubnetResourceId`. Include the default action.
 - If a `Microsoft.Network` read returns `403`, the network may be in another subscription or the
@@ -56,17 +60,17 @@ Extra providers and api-versions used only here:
 ## 2. Diagnose connectivity (R0)
 
 Diagnosis uses configuration evidence plus the detectors and logs in [inspection.md](inspection.md)
-§5 and §7. In-app `nslookup` / TCP tests are not offered through REST on Linux or Flex; do not
-use the Kudu command API for them.
+§5 and §7. Linux App Service's Kudu console can run DNS and connectivity tests.
+This skill uses REST configuration and telemetry only. Do not call the Kudu command API.
 
 | Symptom | Check in order |
 | --- | --- |
-| Host does not start, or functions disappear after locking down storage | storage `networkAcls` and `publicNetworkAccess`; app VNet integration present; storage private endpoints for `blob`, `queue`, `table` (and `file` on Premium / Dedicated content shares) with DNS zone groups linked to the integration VNet; on Premium / Dedicated `outboundVnetRouting.contentShareTraffic` |
+| Host does not start, or functions disappear after locking down storage | Check storage `networkAcls`, `publicNetworkAccess`, and app VNet integration. Selected networks can use a storage service endpoint and subnet rule. For private-endpoint-only storage, check endpoints and private DNS for the services the app uses, including `file` for Azure Files. Check `outboundVnetRouting.contentShareTraffic` where applicable. |
 | Calls to a private resource (database, storage, Key Vault) time out or resolve to a public IP | VNet integration present; Premium / Dedicated `outboundVnetRouting.applicationTraffic` or `allTraffic`; subnet NSG and route table; private DNS zone for that service linked to the integration VNet |
 | Public calls fail after integration | subnet NSG outbound rules, route table, and NAT gateway (Flex routes all traffic through the VNet) |
-| `403 Ip Forbidden` from the site or host admin endpoints | `ipSecurityRestrictions` and its default action |
-| SCM deploy or deployment history fails with `403` or a timeout | `scmIpSecurityRestrictions`, `scmIpSecurityRestrictionsUseMain`, `publicNetworkAccess`, private endpoint on the SCM host |
-| Private endpoint does not work | connection `status` is `Approved`; DNS zone `privatelink.azurewebsites.net` has a zone group on the endpoint and a link to every client VNet |
+| `403 Ip Forbidden` from the site or host admin endpoints | Check `publicNetworkAccess`, private DNS and reachability, then default-endpoint access rules. For `/admin`, also check `functionsRuntimeAdminIsolationEnabled`; the master key does not bypass isolation. |
+| SCM deploy or deployment history fails with `403` or a timeout | Check `publicNetworkAccess`, SCM access rules, and private DNS and routing to the app's endpoint IP. |
+| Private endpoint does not work | Confirm `Approved` status, routing, and private DNS resolution from the client. App and SCM records point to the same endpoint IP. |
 
 Also run detectors whose `metadata.name` or `description` mentions network, VNet, DNS, or
 connectivity. Report each finding with the evidence field and value that supports it.
@@ -79,7 +83,7 @@ subnet without integrating an app. Needed before VNet integration when the subne
 
 1. `GET <subnetId>?{netv}`.
 2. Refuse when it has a different delegation or other resources in `ipConfigurations`
-   (unless they belong to the same plan / Flex apps), or its prefix is smaller than the plan minimum.
+   unless they are eligible to share the subnet. Follow the plan sizing guidance above.
 3. Add `{"name":"delegation","properties":{"serviceName":"<plan delegation>"}}` to
    `properties.delegations`, keeping every other subnet property.
 4. `PUT <subnetId>?{netv}` with the full modified subnet object (`name`, `properties`).
@@ -118,8 +122,8 @@ Without the tool, the REST steps are:
 - Change subnet (R2): show the outbound path that changes, then PATCH the new subnet ID.
 - Remove (R2): `DELETE {site}/networkConfig/virtualNetwork?{av}`. State which private resources
   become unreachable. Rollback is the Add request with the previous subnet ID.
-- Before adding, check that the storage account and every private dependency stay reachable
-  (section 2 first row). Integration plus private-only storage without private DNS stops the host.
+- Before adding, check that host storage, Flex deployment storage, and other dependencies stay
+  reachable. Use the storage networking model in section 2.
 
 ## 5. Outbound routing (R1, Premium and Dedicated only)
 
@@ -142,7 +146,7 @@ Rules are replaced as whole lists. Read site config, merge, then send the full l
   "properties": {
     "ipSecurityRestrictions": [
       { "name": "office", "priority": 100, "action": "Allow", "ipAddress": "203.0.113.0/24" },
-      { "name": "frontdoor", "priority": 200, "action": "Allow", "tag": "ServiceTag", "ipAddress": "AzureFrontDoor.Backend" },
+      { "name": "frontdoor", "priority": 200, "action": "Allow", "tag": "ServiceTag", "ipAddress": "AzureFrontDoor.Backend", "headers": { "X-Azure-FDID": ["<front-door-profile-id>"] } },
       { "name": "app-subnet", "priority": 300, "action": "Allow", "vnetSubnetResourceId": "<subnetId>" }
     ],
     "ipSecurityRestrictionsDefaultAction": "Deny",
@@ -151,12 +155,18 @@ Rules are replaced as whole lists. Read site config, merge, then send the full l
 }
 ```
 
+- Subnet rules require a `Microsoft.Web` service endpoint. Do not use them when the app has a
+  private endpoint or IP-based SSL. Site and SCM access rules filter the default endpoint only.
+  Private endpoint ingress bypasses these rules.
+- With `scmIpSecurityRestrictionsUseMain: false`, check the separate SCM rules and unmatched action.
 - `ipSecurityRestrictionsDefaultAction: "Deny"` and SCM rules can block this agent's deploy and
   host admin calls. Show the caller's public IP impact before approval (R2).
 - Disable public access (R2): `PATCH {site}?{av}` with `{"properties":{"publicNetworkAccess":"Disabled"}}`.
   Require a working private endpoint first. After this, SCM and host admin calls work only from a
   network that can reach the private endpoint.
-- Rollback: send the previous lists and default actions, or `publicNetworkAccess: "Enabled"`.
+- Record the prior `publicNetworkAccess` value. With a private endpoint, a null value can
+  effectively disable public access. Changing the value restarts Linux apps.
+- Rollback: restore the previous lists, default actions, and `publicNetworkAccess` value as applicable.
 
 ## 7. Inbound private endpoint (R1 create with cost, R2 delete)
 
@@ -178,16 +188,20 @@ when the project has IaC. Otherwise, with approval of the whole plan:
    ```
 
    For a slot use `groupIds: ["sites-<slot>"]`. Use a subnet without the VNet integration
-   delegation. Poll the `202` per ARM-CORE.
+   delegation. A `201` or `202` can start a long-running operation. Follow ARM-CORE:
+   poll `Azure-AsyncOperation`, then `Location` if absent, or read the resource if a non-terminal
+   `provisioningState` is the only signal. Do not proceed while Azure reports pending.
 2. DNS zone (skip if it exists): `PUT /subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net?{dnsv}`
    with `{"location":"global"}`.
-3. Link the zone to each client VNet (skip existing links):
+3. If clients resolve the zone directly, link their VNets (skip existing links). With a shared
+   resolver or custom DNS, ensure clients can resolve the zone through that path:
    `PUT <zoneId>/virtualNetworkLinks/<linkName>?{dnsv}` with
    `{"location":"global","properties":{"virtualNetwork":{"id":"<vnet id>"},"registrationEnabled":false}}`.
 4. Zone group: `PUT <privateEndpointId>/privateDnsZoneGroups/default?{netv}` with
    `{"properties":{"privateDnsZoneConfigs":[{"name":"privatelink-azurewebsites-net","properties":{"privateDnsZoneId":"<zoneId>"}}]}}`.
 5. Verify: `GET {site}/privateEndpointConnections?{av}` shows `Approved`, and the zone group has
-   A records for the app and SCM host names.
+   A records for the app and SCM host names pointing to the same IP. Verify resolution and
+   reachability from the client network.
 
 - Pending connection (created by someone else): approve or reject with
   `PUT {site}/privateEndpointConnections/{connectionName}?{av}` and
