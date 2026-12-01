@@ -123,7 +123,7 @@ Then start Codex, run `/plugins`, select **azure-functions-skills**, and choose 
 
 ### 2. Ask for Azure Functions help
 
-Ask which Azure Functions workflow to use. `azure-functions-help` discovers the installed `azure-functions-*` skills and routes to the best match.
+Ask what the Azure Functions skill can do or where to start. `azure-functions-help` checks your tools and sign-in, maps your goal or portal task to a prompt, and explains why a run stopped.
 
 > **More options?** See [CLI Reference](docs/cli-reference.md) for every command, flag, and headless example.
 
@@ -197,7 +197,7 @@ For contributor guidance on the product boundary between Azure Skills and Azure 
 
 | Skill | Purpose |
 | --- | --- |
-| [`azure-functions-help`](templates/skills/azure-functions-help/SKILL.md) | Discover and route to the best Azure Functions skill |
+| [`azure-functions-help`](templates/skills/azure-functions-help/SKILL.md) | Get started with `azure-functions`: tool and sign-in check, prompts per task, portal task mapping, and why a run stopped |
 | [`azure-functions`](templates/skills/azure-functions/SKILL.md) | Every standard Azure Functions task from the agent: create, run locally, deploy, inspect, configure, network, diagnose, monitor, operate, review, and migrate (portal parity) |
 | [`azure-functions-hosted-skills`](templates/skills/azure-functions-hosted-skills/SKILL.md) | Build cloud-hosted, event-driven intelligent capabilities with Markdown, Functions triggers, code, tools, HTTP, and MCP |
 | [`azure-functions-hosted-skills-migrate`](templates/skills/azure-functions-hosted-skills-migrate/SKILL.md) | Explicit use by name only: migrate existing skills, chat workflows, agents, code, or instructions; compare Connector/MCP/Python tools, deploy, and test |
@@ -206,7 +206,7 @@ For contributor guidance on the product boundary between Azure Skills and Azure 
 | [`azure-functions-connector-validate`](templates/skills/azure-functions-connector-validate/SKILL.md) | Validate connector identity, MCP contracts, side effects, and Hosted Skill integration |
 | [`azure-functions-feedback`](templates/skills/azure-functions-feedback/SKILL.md) | Turn session findings into previewed issues or pull requests |
 
-The `azure-functions-help` skill provides the discovery and routing entry point.
+The `azure-functions-help` skill is the getting-started guide for `azure-functions`. Hosted Skills and Connector skills are selected by their own descriptions.
 
 ### Start a Go custom-handler migration
 
