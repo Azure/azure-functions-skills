@@ -9,7 +9,10 @@ import {
   buildFixture,
   FAKE_RUNTIME,
   minimalPath,
+  powerShellScriptBlock,
   runBootstrap,
+  runProcess,
+  shellExecutable,
   SHELLS,
   writeFixture,
   type Shell,
@@ -284,4 +287,18 @@ describe('starter bootstrap opt-out walk', () => {
     expect(script).not.toMatch(/"\$directory\/\./);
     expect(script).toMatch(/prefix=\$\{directory%\/\}/);
   });
+});
+
+describe.each(SHELLS.filter(shell => shell !== 'sh'))('starter bootstrap relative destination (%s)', shell => {
+  it('resolves a relative -Destination against the PowerShell location, not the process directory', async () => {
+    const destination = workspace('relative');
+    const elsewhere = workspace('process cwd');
+    const parameters = { SourceRoot: starterX, Bundle: 'functions', Agent: 'claude', Destination: '.', Commit: X, Json: true, NoTelemetry: true };
+    const script = powerShellScriptBlock(shell, join(starterX, 'bootstrap.ps1'), parameters,
+      `Set-Location -LiteralPath '${destination.replaceAll("'", "''")}'; $code = {{CALL}}; exit $code`);
+    const result = await runProcess(shellExecutable(shell), script, { cwd: elsewhere });
+    expect(result.status, result.stderr + result.stdout).toBe(0);
+    expect(existsSync(join(destination, '.claude', 'skills', 'azure-functions-help', 'SKILL.md'))).toBe(true);
+    expect(existsSync(join(elsewhere, '.claude'))).toBe(false);
+  }, TIMEOUT);
 });

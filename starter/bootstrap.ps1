@@ -178,7 +178,7 @@ try {
     $isWindowsHost = ($PSVersionTable.PSEdition -eq 'Desktop') -or [bool](Get-Variable IsWindows -ValueOnly -ErrorAction SilentlyContinue)
     $os = if ($isWindowsHost) { 'windows' } elseif ([bool](Get-Variable IsMacOS -ValueOnly -ErrorAction SilentlyContinue)) { 'macos' } else { 'linux' }
 
-    $target = [IO.Path]::GetFullPath($Destination)
+    $target = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Destination))
     if ($target -match '[\x00-\x1f]') { Stop-Starter 'invalid-argument' 'Control character in destination.' }
     if ([IO.File]::Exists($target)) { Stop-Starter 'invalid-argument' "Destination is a file: $target" }
     $separator = [IO.Path]::DirectorySeparatorChar
