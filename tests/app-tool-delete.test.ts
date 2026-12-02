@@ -22,6 +22,7 @@ describe('app delete', () => {
     const result = await runCli(['app', 'delete', '--app', APP_ID], deps(fakeFetch([on('GET', `${APP_ID}?`, SITE)], calls)));
     expect(result.exitCode).toBe(EXIT.approval);
     expect(deletes(calls)).toHaveLength(0);
+    expect(envelope(result.output).next.join(' ')).toMatch(/already approved.*--approve.*otherwise.*wait/i);
     const plan = envelope(result.output).data as { risk: string; steps: { method: string; url: string }[] };
     expect(plan.risk).toBe('R2');
     expect(plan.steps[0]).toMatchObject({ method: 'DELETE' });
@@ -94,11 +95,29 @@ describe('group delete', () => {
       on('GET', `${RG_ID}/resources?`, RESOURCES),
       on('DELETE', `${RG_ID}?`, '', 202, { location: 'https://management.azure.com/operationresults/1' }),
       sequence('GET', '/operationresults/1', [{ status: 202 }, { status: 200 }]),
+      on('GET', `${RG_ID}?`, {}, 404),
     ];
     const result = await runCli(['group', 'delete', '--resource-group', 'rg-demo', '--approve'], deps(fakeFetch(routes, calls)));
     expect(result.exitCode).toBe(EXIT.ok);
     expect(deletes(calls)).toHaveLength(1);
-    expect(envelope(result.output).data).toMatchObject({ deleted: true, resourceGroup: 'rg-demo', subscriptionId: SUB });
+    expect(envelope(result.output).data).toMatchObject({ deleted: true, resourceGroup: 'rg-demo', subscriptionId: SUB, verifiedAbsent: true });
+    expect(envelope(result.output).summary).toContain('GET on the group returns 404 (verified)');
+    expect(calls.at(-1)?.url).toContain(`${RG_ID}?`);
+  });
+
+  it('warns without retrying when a succeeded operation has not made the group absent', async () => {
+    const calls: Call[] = [];
+    const routes = [
+      on('GET', `${RG_ID}?`, { id: RG_ID, name: 'rg-demo' }),
+      on('GET', `${RG_ID}/resources?`, RESOURCES),
+      on('DELETE', `${RG_ID}?`, '', 200),
+    ];
+    const result = await runCli(['group', 'delete', '--resource-group', 'rg-demo', '--subscription', SUB, '--approve'], deps(fakeFetch(routes, calls)));
+    const out = envelope(result.output);
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(out.data).toMatchObject({ verifiedAbsent: false });
+    expect(out.findings).toContainEqual(expect.objectContaining({ severity: 'warning', fix: expect.stringMatching(/do not resend.*check again shortly/i) }));
+    expect(deletes(calls)).toHaveLength(1);
   });
 
   it('reports a group that does not exist as a usage error', async () => {

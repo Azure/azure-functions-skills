@@ -2,7 +2,7 @@ import { intFlag, boolFlag, requireFlag, stringFlag } from '../args.js';
 import { ARM_ENDPOINT, ARM_RESOURCE, AzureError } from '../azure.js';
 import { EXIT, ToolError } from '../output.js';
 import { queryGraph, validateScope, WEB_API_VERSION } from '../target.js';
-import { appTarget, armList, isGone, isOutcomeUnknown, outcomeUnknown, requireApproval, writeArm } from './common.js';
+import { appTarget, armList, isGone, isOutcomeUnknown, outcomeUnknown, requireApproval, tryRead, writeArm } from './common.js';
 import type { CommandSpec, ToolContext } from './types.js';
 
 const RESOURCES_API_VERSION = '2021-04-01';
@@ -107,11 +107,21 @@ export const deleteCommands: CommandSpec[] = [
       }
       const result = await context.client.poll(accepted, ARM_RESOURCE, waitSeconds * 1000);
       const data = { deleted: result.done && result.status === 'Succeeded', resourceGroup: group.name, subscriptionId: group.subscriptionId, resources: resources.length };
-      if (data.deleted) return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted.`, data };
+      if (data.deleted) {
+        const verifiedAbsent = (await tryRead(() => isGone(() => context.client.arm('GET', group.id, RESOURCES_API_VERSION)))) === true;
+        if (verifiedAbsent) {
+          return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted; a GET on the group returns 404 (verified).`, data: { ...data, verifiedAbsent } };
+        }
+        return {
+          summary: `Azure reported deletion of ${group.name} succeeded, but its absence was not verified.`,
+          data: { ...data, verifiedAbsent },
+          findings: [{ severity: 'warning', code: 'GroupAbsenceUnverified', message: 'The verification GET did not return 404.', fix: 'Do not resend. Check again shortly with `rest GET` on the group.' }],
+        };
+      }
       if (!result.done) {
         return {
           summary: `Deletion of ${group.name} was accepted and is still running after ${waitSeconds}s.`,
-          data,
+          data: { ...data, verifiedAbsent: false },
           findings: [{ severity: 'info', code: 'DeleteInProgress', message: 'Azure keeps deleting the group in the background.', fix: 'Do not resend. Check later with `rest GET` on the group; 404 means it is gone.' }],
         };
       }

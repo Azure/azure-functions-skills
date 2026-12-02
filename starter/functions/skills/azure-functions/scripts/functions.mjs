@@ -431,7 +431,10 @@ function toAzureError(status, text, url) {
 }
 
 // src/tools/app/commands/check.ts
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as join4, resolve } from "node:path";
 
 // src/tools/app/inspect.ts
 function detectPlan(site, plan) {
@@ -463,7 +466,7 @@ function storageMode(settings) {
   if (settings.AzureWebJobsStorage) return "connectionString";
   return "missing";
 }
-function summarizeApp(site, config, plan, settings) {
+function summarizeApp(site, config, plan, settings, storageKeys = []) {
   const hostingPlan = detectPlan(site, plan);
   const runtime = runtimeOf(site, config, settings);
   const storage = storageMode(settings);
@@ -478,6 +481,15 @@ function summarizeApp(site, config, plan, settings) {
   if (!appInsights) findings.push({ severity: "warning", code: "NoAppInsights", message: "Application Insights is not configured, so `logs query` has no data.", fix: "Add APPLICATIONINSIGHTS_CONNECTION_STRING (R1)." });
   if (storage === "missing") findings.push({ severity: "error", code: "NoHostStorage", message: "AzureWebJobsStorage is not configured; the host cannot start.", fix: "Configure AzureWebJobsStorage or AzureWebJobsStorage__accountName with a managed identity." });
   if (storage === "connectionString") findings.push({ severity: "info", code: "StorageKeyAuth", message: "Host storage uses a connection string (shared key).", fix: "Prefer identity-based AzureWebJobsStorage__accountName with a managed identity." });
+  for (const { setting, account, status } of storageKeys) {
+    if (status === "stale-key") {
+      findings.push({ severity: "error", code: "StorageKeyStale", message: `${setting} has a stale key for ${account}; the host cannot reach storage with this key.`, fix: "Set a current key or move to identity-based authentication (R1). Check every setting listed in data.storageKeys." });
+    } else if (status === "account-not-found") {
+      findings.push({ severity: "error", code: "StorageAccountNotFound", message: `Storage account ${account} used by ${setting} was not found in the accessible subscriptions.`, fix: "Verify the account name and that the signed-in identity can find the account." });
+    } else if (status === "unreadable") {
+      findings.push({ severity: "info", code: "StorageKeyUnreadable", message: `Could not verify the key for ${setting} on ${account}.`, fix: "Check Resource Graph access and permission to list storage keys." });
+    }
+  }
   const extension = settings.FUNCTIONS_EXTENSION_VERSION;
   if (extension && /^~[123]$/.test(extension)) findings.push({ severity: "error", code: "UnsupportedHostVersion", message: `FUNCTIONS_EXTENSION_VERSION is ${extension}, which is out of support.`, fix: "Migrate to ~4." });
   if (hostingPlan === "FlexConsumption") {
@@ -496,6 +508,7 @@ function summarizeApp(site, config, plan, settings) {
     id: site.id,
     location: site.location,
     kind: site.kind,
+    os: site.kind?.toLowerCase().includes("linux") ? "Linux" : "Windows",
     state: p.state,
     defaultHostName: p.defaultHostName,
     scmHost: scmHost(site),
@@ -506,6 +519,7 @@ function summarizeApp(site, config, plan, settings) {
     scale: flex?.scaleAndConcurrency ? { maximumInstanceCount: flex.scaleAndConcurrency.maximumInstanceCount, instanceMemoryMB: flex.scaleAndConcurrency.instanceMemoryMB, alwaysReady: flex.scaleAndConcurrency.alwaysReady ?? [] } : { functionAppScaleLimit: c.functionAppScaleLimit ?? void 0, minimumElasticInstanceCount: c.minimumElasticInstanceCount ?? void 0, alwaysOn: c.alwaysOn },
     deploymentStorage: flex?.deployment?.storage ? { type: flex.deployment.storage.type, container: flex.deployment.storage.value, authentication: flex.deployment.storage.authentication?.type } : void 0,
     hostStorage: storage,
+    ...storageKeys.length ? { storageKeys } : {},
     appInsights,
     identity,
     security: { httpsOnly: p.httpsOnly, minTlsVersion: c.minTlsVersion, ftpsState: c.ftpsState, http20Enabled: c.http20Enabled },
@@ -611,7 +625,7 @@ function requireApproval(args, command, plan, findings = []) {
   throw new ToolError(EXIT.approval, `${plan.risk} change needs approval: ${plan.impact}`, {
     data: plan,
     findings,
-    next: [`Show this plan to the user. After they approve, run the same command with --approve: \`${command} ... --approve\`.`]
+    next: [`If the user already approved this outcome in their request, run the same command now with --approve (\`${command} ... --approve\`) and report the change. Otherwise show the plan and wait for approval.`]
   });
 }
 function isOutcomeUnknown(error) {
@@ -682,6 +696,7 @@ async function tryRead(read) {
     return void 0;
   }
 }
+var RECENT_DATA_ADVICE = "If the app was invoked in the last 5 minutes, wait 2 minutes and query once more before reporting zero.";
 
 // src/tools/app/lifecycle.ts
 var FUNCTION_APP_STACKS_API_VERSION = "2023-12-01";
@@ -1064,6 +1079,16 @@ var ProjectScan = class {
   named(name) {
     return this.files.filter((file) => posix.basename(file) === name);
   }
+  reviewInputs() {
+    return {
+      hasDependencies: this.files.some((file) => /(?:^|\/)(?:package\.json|requirements\.txt|pom\.xml|build\.gradle|go\.mod)$|\.csproj$/i.test(file)),
+      hasIaC: this.files.some((file) => {
+        if (/\.(?:bicep|tf|tf\.json)$|(?:^|\/)azure\.yaml$/i.test(file)) return true;
+        if (!/\.json$/i.test(file) || /(?:^|\/)local\.settings\.json$/i.test(file)) return false;
+        return /"\$schema"\s*:\s*"https?:\/\/schema\.management\.azure\.com\/schemas\/[^"]*deploymentTemplate\.json(?:#[^"]*)?"/i.test(this.read(file) ?? "");
+      })
+    };
+  }
   run() {
     const hostFiles = this.named("host.json");
     this.facts.functionRoots = hostFiles.map((file) => posix.dirname(file));
@@ -1427,7 +1452,7 @@ function scanProject(root, loaded, day) {
   if (!existsSync(root) || !lstatSync(root).isDirectory()) throw new Error(`The folder does not exist: ${root}`);
   const scan = new ProjectScan(root, loaded, day);
   scan.run();
-  return { facts: scan.facts, findings: scan.findings };
+  return { facts: scan.facts, findings: scan.findings, reviewInputs: scan.reviewInputs() };
 }
 
 // src/tools/app/checks/app.ts
@@ -1583,10 +1608,116 @@ function checkApp(documents, loaded, day) {
   return { facts, findings };
 }
 
+// src/tools/app/docs.ts
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
+import { join as join3, relative as relative2 } from "node:path";
+function slugify(title) {
+  return title.toLowerCase().replace(/^\d+[a-z]?\.\s*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function parseDoc(id, markdown) {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  let title = id;
+  const sections = [];
+  let current;
+  let inFence = false;
+  const flush = () => {
+    if (!current) return;
+    let slug = slugify(current.title) || "section";
+    let suffix = 2;
+    while (sections.some((section) => section.id === `${id}/${slug}`)) slug = `${slugify(current.title)}-${suffix++}`;
+    sections.push({ id: `${id}/${slug}`, file: id, title: current.title, content: current.lines.join("\n").trim() });
+  };
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (!inFence && /^# /.test(line) && title === id) {
+      title = line.slice(2).trim();
+      continue;
+    }
+    if (!inFence && /^## /.test(line)) {
+      flush();
+      current = { title: line.slice(3).trim(), lines: [line] };
+      continue;
+    }
+    current?.lines.push(line);
+  }
+  flush();
+  return { id, title, content: markdown.trim(), sections };
+}
+function loadDocs(root) {
+  if (!existsSync2(root)) {
+    throw new ToolError(EXIT.failed, `Docs folder not found at ${root}. Reinstall the azure-functions-skills plugin.`);
+  }
+  const files = [];
+  const walk2 = (dir) => {
+    for (const entry of readdirSync2(dir).sort()) {
+      const full = join3(dir, entry);
+      if (statSync2(full).isDirectory()) walk2(full);
+      else if (entry.endsWith(".md")) {
+        const id = relative2(root, full).replaceAll("\\", "/").replace(/\.md$/, "").toLowerCase();
+        files.push(parseDoc(id, readFileSync3(full, "utf-8")));
+      }
+    }
+  };
+  walk2(root);
+  return files;
+}
+function findDoc(docs, id) {
+  const wanted = id.toLowerCase().replace(/\.md$/, "").replace(/^\/+/, "");
+  for (const file of docs) {
+    if (file.id === wanted) return file;
+    const section = file.sections.find((candidate) => candidate.id === wanted);
+    if (section) return section;
+  }
+  return void 0;
+}
+function tokenize(text) {
+  return text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 2);
+}
+function searchDocs(docs, query2, limit) {
+  const terms = [...new Set(tokenize(query2))];
+  if (terms.length === 0) return [];
+  const hits = [];
+  for (const section of docs.flatMap((file) => file.sections)) {
+    const title = section.title.toLowerCase();
+    const body = section.content.toLowerCase();
+    let score = 0;
+    let matched = 0;
+    for (const term of terms) {
+      const inTitle = title.includes(term);
+      const occurrences = Math.min(countOccurrences(body, term), 10);
+      if (inTitle || occurrences > 0) matched++;
+      score += (inTitle ? 5 : 0) + occurrences;
+    }
+    if (score === 0) continue;
+    score *= matched / terms.length;
+    hits.push({ id: section.id, title: section.title, score: Math.round(score * 10) / 10, snippet: snippet(section.content, terms) });
+  }
+  return hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, limit);
+}
+function countOccurrences(text, term) {
+  let count = 0;
+  for (let index = text.indexOf(term); index !== -1; index = text.indexOf(term, index + term.length)) count++;
+  return count;
+}
+function snippet(content, terms) {
+  const lines = content.split("\n").slice(1).filter((line2) => line2.trim());
+  const line = lines.find((candidate) => terms.some((term) => candidate.toLowerCase().includes(term))) ?? lines[0] ?? "";
+  const trimmed = line.trim();
+  return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
+}
+
 // src/tools/app/commands/check.ts
 var OFFLINE_NOTE = "--offline uses only the bundled snapshot; otherwise a newer published copy and live functionAppStacks dates are used (data.provenance says which).";
 var METRIC_ALERTS_API_VERSION = "2018-03-01";
 var LOG_ALERTS_API_VERSION = "2023-12-01";
+var LANGUAGE_SECTIONS = {
+  dotnet: "c-net",
+  node: "node-js-typescript",
+  python: "python",
+  java: "java",
+  powershell: "powershell",
+  go: "go"
+};
 function counts(findings) {
   const by = (status) => findings.filter((finding) => finding.status === status).length;
   const parts = [["unsupported", by("unsupported")], ["problem", by("problem")], ["eol-scheduled", by("eol-scheduled")], ["deprecated", by("deprecated")], ["recommended", by("recommended")]].filter(([, count]) => count).map(([status, count]) => `${count} ${status}`);
@@ -1600,6 +1731,30 @@ function nextSteps(findings, recheck) {
   }
   next.push(`After a fix, run \`${recheck}\` again.`);
   return next;
+}
+function writeReviewChecklist(referencesDir2, scan) {
+  const recipes = ["review/source-only-checks", "review/ai-semantic-checks"];
+  const section = LANGUAGE_SECTIONS[scan.facts.language ?? ""];
+  if (section) recipes.push(`review/language-checks/${section}`);
+  if (scan.reviewInputs.hasDependencies) recipes.push("review/supply-chain-checks");
+  if (scan.reviewInputs.hasIaC) recipes.push("review/iac-azure-resource-checks");
+  const docs = loadDocs(referencesDir2);
+  const content = "# Azure Functions review checklist\n\n" + recipes.map((id) => {
+    const doc = findDoc(docs, id);
+    if (!doc) throw new ToolError(EXIT.failed, `Review recipe ${id} is missing. Reinstall the azure-functions-skills plugin.`);
+    return doc.content;
+  }).join("\n\n---\n\n") + "\n";
+  const hash = createHash("sha256").update(scan.facts.projectPath).digest("hex").slice(0, 24);
+  const file = join4(tmpdir(), `azure-functions-review-${hash}.md`);
+  const staging = mkdtempSync(join4(tmpdir(), "azure-functions-review-"));
+  try {
+    const pending = join4(staging, "checklist.md");
+    writeFileSync(pending, content, { encoding: "utf8", mode: 384 });
+    renameSync(pending, file);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return { file, recipes, chars: content.length };
 }
 async function languages(args, context) {
   const loaded = await loadLifecycle(context, boolFlag(args, "offline"));
@@ -1650,7 +1805,7 @@ var checkCommands = [
     usage: "check project [--dir <path>] [--offline]",
     description: "Scan a local Functions project with deterministic rules: lifecycle, configuration, packaging, and secret files.",
     details: [
-      "Read-only; scans up to 4 folders deep and 2000 files. Reads setting names only, never setting values.",
+      "Does not modify the project; scans up to 4 folders deep and 2000 files. Writes the matching review checklist to a temporary file.",
       "Each finding has code (rule ID), status, severity, deadline, source, and evidence (file, line, property).",
       OFFLINE_NOTE
     ],
@@ -1664,9 +1819,10 @@ var checkCommands = [
         throw new ToolError(EXIT.usage, error.message, { next: ["Pass --dir with the Function App folder."] });
       }
       const findings = sortFindings(scan.findings);
+      const reviewChecklist = writeReviewChecklist(context.referencesDir, scan);
       return {
         summary: `${counts(findings)} in ${dir}.`,
-        data: { provenance: loaded.provenance, facts: scan.facts },
+        data: { provenance: loaded.provenance, facts: scan.facts, reviewChecklist },
         findings,
         next: nextSteps(findings, "check project")
       };
@@ -1808,6 +1964,49 @@ var opsCommands = [
 ];
 function secondsOf(status) {
   return typeof status.processUptime === "number" ? Math.round(status.processUptime / 1e3) : void 0;
+}
+
+// src/tools/app/checks/storage.ts
+function parseStorageConnections(settings) {
+  return Object.entries(settings).flatMap(([setting, value]) => {
+    const account = /(?:^|;)\s*AccountName\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+    const key = /(?:^|;)\s*AccountKey\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+    return account && key ? [{ setting, account, key }] : [];
+  });
+}
+async function checkStorageKeys(client, connections) {
+  const accounts = [...new Set(connections.map((connection) => connection.account.toLowerCase()))];
+  if (!accounts.length) return [];
+  const valid = accounts.filter((name) => /^[a-z0-9]{3,24}$/.test(name));
+  const ids = /* @__PURE__ */ new Map();
+  let graphReadable = true;
+  if (valid.length) {
+    try {
+      const rows = await queryGraph(client, `resources | where type =~ 'microsoft.storage/storageaccounts' and name in (${valid.map((name) => `'${name}'`).join(", ")}) | project id, name`);
+      for (const { id, name } of rows) ids.set(name.toLowerCase(), id);
+    } catch {
+      graphReadable = false;
+    }
+  }
+  const keys = new Map(await Promise.all([...ids].map(async ([name, id]) => {
+    try {
+      const result3 = await client.arm(
+        "POST",
+        `${id}/listKeys`,
+        "2023-05-01",
+        { omitErrorDetails: true }
+      );
+      return [name, result3.keys?.flatMap(({ keyName, value }) => (keyName === "key1" || keyName === "key2") && value ? [value] : [])];
+    } catch {
+      return [name, void 0];
+    }
+  })));
+  return connections.map(({ setting, account, key }) => {
+    const name = account.toLowerCase();
+    const current = keys.get(name);
+    const status = !graphReadable ? "unreadable" : !ids.has(name) ? "account-not-found" : !current?.length ? "unreadable" : current.includes(key) ? "current" : "stale-key";
+    return { setting, account, status };
+  });
 }
 
 // src/tools/app/commands/settings.ts
@@ -2135,7 +2334,7 @@ var readCommands = [
   {
     name: "app inspect",
     usage: "app inspect --app <name|id> [--slot <s>]",
-    description: "Summarize plan, runtime, scale, identity, security, and network, with findings.",
+    description: "Summarize region, plan, OS, runtime, slots, scale, identity, security, network, and storage, with findings.",
     handler: async (args, { client }) => {
       const app = await appTarget(client, args);
       const [site, config, settings] = await Promise.all([
@@ -2143,11 +2342,20 @@ var readCommands = [
         client.arm("GET", `${app.id}/config/web`, WEB_API_VERSION),
         listSettings(client, app)
       ]);
-      const plan = site.properties.serverFarmId ? await client.arm("GET", site.properties.serverFarmId, WEB_API_VERSION) : void 0;
-      const { data, findings } = summarizeApp(site, config, plan, settings.properties);
+      const appSettings = settings.properties ?? {};
+      const planRead = site.properties.serverFarmId ? client.arm("GET", site.properties.serverFarmId, WEB_API_VERSION) : Promise.resolve(void 0);
+      const [plan, storageKeys, slotResources] = await Promise.all([
+        planRead,
+        checkStorageKeys(client, parseStorageConnections(appSettings)),
+        app.slot ? [] : planRead.then((plan2) => detectPlan(site, plan2) === "FlexConsumption" ? [] : tryRead(() => armList(client, `${app.siteId}/slots`, WEB_API_VERSION)))
+      ]);
+      const { data, findings } = summarizeApp(site, config, plan, appSettings, storageKeys);
+      const slots = (slotResources ?? []).map((slot) => slot.name.split("/").pop() ?? slot.name);
+      const slotSummary = slotResources ? `${slots.length} slot(s)` : "slots not verified";
+      const runtime = [data.runtime.stack, data.runtime.version].filter(Boolean).join(" ") || "unknown runtime";
       return {
-        summary: `${site.name}: ${String(data.hostingPlan)}, ${site.properties.state ?? "unknown state"}, ${findings.length} finding(s).`,
-        data,
+        summary: `${site.name} in ${site.location}: ${data.hostingPlan} (${data.plan?.sku ?? site.properties.sku ?? "unknown SKU"}), ${data.os}, ${runtime}, ${site.properties.state ?? "unknown state"}, ${slotSummary}, ${findings.length} finding(s).`,
+        data: { ...data, slots },
         findings,
         next: ["`functions list`, `settings list`, `deployments list`, `logs query`, and `changes` take the same --app."]
       };
@@ -2261,7 +2469,7 @@ var readCommands = [
       const rows = table.rows.slice(0, top).map((row) => Object.fromEntries(table.columns.map((column, i) => [column.name, cell(row[i])])));
       const findings = [];
       if (table.rows.length === 0) {
-        findings.push({ severity: "info", code: "NoRows", message: "No rows. Telemetry usually arrives 1-5 minutes after the event.", fix: "Widen --since or retry shortly." });
+        findings.push({ severity: "info", code: "NoRows", message: "No rows. Telemetry usually arrives 1-5 minutes after the event.", fix: RECENT_DATA_ADVICE });
         if (preset) {
           const roles = await tryRead(() => runQuery("union requests, traces, exceptions | summarize count() by cloud_RoleName | top 5 by count_"));
           const names = (roles?.tables[0]?.rows ?? []).map((row) => String(row[0])).filter((name) => name && name.toLowerCase() !== app.name.toLowerCase());
@@ -2381,7 +2589,7 @@ function summarize(series, definition, interval) {
     interval,
     value,
     maximum: maxima.length ? Math.max(...maxima) : key === "maximum" ? value : null,
-    points: points.slice(-MAX_POINTS),
+    points: points.filter((point) => point.value !== 0).slice(-MAX_POINTS),
     ...failed ? { error: `${series.errorCode}: ${series.errorMessage ?? ""}`.trim() } : {}
   };
 }
@@ -2511,8 +2719,11 @@ var monitorCommands = [
         }
       }
       const answered = metrics.filter((metric) => !metric.error);
-      if ((answered.length || !metrics.length) && !answered.some((metric) => metric.points.length)) {
+      if ((answered.length || !metrics.length) && answered.every((metric) => metric.value === null)) {
         findings.push({ severity: "info", code: "NoMetricData", message: "No metric data points in the window.", fix: "Widen --since; metrics can lag a few minutes, and an idle app reports none." });
+      }
+      if (!failed.length && metrics.every((metric) => metric.value === 0 || metric.value === null) && (requests?.requests ?? 0) === 0) {
+        findings.push({ severity: "info", code: "RecentDataMayLag", message: `Platform metrics lag about 3 minutes and Application Insights 1-5 minutes. ${RECENT_DATA_ADVICE}` });
       }
       return {
         summary: `${metrics.length} metric(s) for ${app.label} over ${since.iso} at ${interval}.`,
@@ -2659,11 +2870,21 @@ var deleteCommands = [
       }
       const result3 = await context.client.poll(accepted, ARM_RESOURCE, waitSeconds * 1e3);
       const data = { deleted: result3.done && result3.status === "Succeeded", resourceGroup: group.name, subscriptionId: group.subscriptionId, resources: resources.length };
-      if (data.deleted) return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted.`, data };
+      if (data.deleted) {
+        const verifiedAbsent = await tryRead(() => isGone(() => context.client.arm("GET", group.id, RESOURCES_API_VERSION))) === true;
+        if (verifiedAbsent) {
+          return { summary: `Resource group ${group.name} and its ${resources.length} resource(s) were deleted; a GET on the group returns 404 (verified).`, data: { ...data, verifiedAbsent } };
+        }
+        return {
+          summary: `Azure reported deletion of ${group.name} succeeded, but its absence was not verified.`,
+          data: { ...data, verifiedAbsent },
+          findings: [{ severity: "warning", code: "GroupAbsenceUnverified", message: "The verification GET did not return 404.", fix: "Do not resend. Check again shortly with `rest GET` on the group." }]
+        };
+      }
       if (!result3.done) {
         return {
           summary: `Deletion of ${group.name} was accepted and is still running after ${waitSeconds}s.`,
-          data,
+          data: { ...data, verifiedAbsent: false },
           findings: [{ severity: "info", code: "DeleteInProgress", message: "Azure keeps deleting the group in the background.", fix: "Do not resend. Check later with `rest GET` on the group; 404 means it is gone." }]
         };
       }
@@ -2673,14 +2894,14 @@ var deleteCommands = [
 ];
 
 // src/tools/app/commands/deploy.ts
-import { createHash as createHash2 } from "node:crypto";
-import { existsSync as existsSync5, mkdirSync as mkdirSync2, mkdtempSync, readdirSync as readdirSync4, readFileSync as readFileSync5, rmSync, unlinkSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir } from "node:os";
-import { join as join5, resolve as resolve3 } from "node:path";
+import { createHash as createHash3 } from "node:crypto";
+import { existsSync as existsSync6, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readdirSync as readdirSync5, readFileSync as readFileSync6, rmSync as rmSync2, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join7, resolve as resolve3 } from "node:path";
 
 // src/tools/app/project.ts
-import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
-import { join as join3 } from "node:path";
+import { existsSync as existsSync3, readdirSync as readdirSync3, readFileSync as readFileSync4 } from "node:fs";
+import { join as join5 } from "node:path";
 var RUNTIME_LANGUAGE = {
   python: "python",
   node: "node",
@@ -2706,7 +2927,7 @@ function normalizeLanguage(value) {
 }
 function readJson(path) {
   try {
-    const value = JSON.parse(readFileSync3(path, "utf-8").replace(/^\uFEFF/, ""));
+    const value = JSON.parse(readFileSync4(path, "utf-8").replace(/^\uFEFF/, ""));
     return value && typeof value === "object" ? value : void 0;
   } catch {
     return void 0;
@@ -2714,8 +2935,8 @@ function readJson(path) {
 }
 function detectProject(dir) {
   const info = { dir, functionsProject: false, evidence: [] };
-  if (!existsSync2(dir)) return info;
-  const host = existsSync2(join3(dir, "host.json")) ? readJson(join3(dir, "host.json")) ?? {} : void 0;
+  if (!existsSync3(dir)) return info;
+  const host = existsSync3(join5(dir, "host.json")) ? readJson(join5(dir, "host.json")) ?? {} : void 0;
   if (host) {
     info.functionsProject = true;
     info.evidence.push("host.json");
@@ -2724,7 +2945,7 @@ function detectProject(dir) {
       return info;
     }
   }
-  const values = readJson(join3(dir, "local.settings.json"))?.Values;
+  const values = readJson(join5(dir, "local.settings.json"))?.Values;
   const runtime = typeof values?.FUNCTIONS_WORKER_RUNTIME === "string" ? values.FUNCTIONS_WORKER_RUNTIME.toLowerCase() : void 0;
   if (runtime) {
     info.workerRuntime = runtime;
@@ -2735,7 +2956,7 @@ function detectProject(dir) {
       return info;
     }
   }
-  const files = readdirSync2(dir);
+  const files = readdirSync3(dir);
   for (const marker of MARKERS) {
     const file = marker.test(files);
     if (file) {
@@ -2821,13 +3042,13 @@ function filterZip(zip, entries, keep) {
 }
 
 // src/tools/app/commands/local.ts
-import { createHash } from "node:crypto";
-import { existsSync as existsSync4, mkdirSync, readdirSync as readdirSync3, readFileSync as readFileSync4, statSync as statSync2, writeFileSync } from "node:fs";
-import { extname, join as join4, resolve as resolve2 } from "node:path";
+import { createHash as createHash2 } from "node:crypto";
+import { existsSync as existsSync5, mkdirSync, readdirSync as readdirSync4, readFileSync as readFileSync5, statSync as statSync3, writeFileSync as writeFileSync2 } from "node:fs";
+import { extname, join as join6, resolve as resolve2 } from "node:path";
 
 // src/tools/app/local/exec.ts
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import { request } from "node:http";
 import { createConnection, createServer } from "node:net";
 import { delimiter, posix as posix2, win32 } from "node:path";
@@ -2836,7 +3057,7 @@ var OUTPUT_LIMIT = 64 * 1024;
 var STOP_GRACE_MS = 5e3;
 var NATIVE_FIRST = [".exe", ".com"];
 var UNSAFE_FOR_CMD = /["%^&|<>!\r\n]/;
-function resolveExecutable(command, platform, env, exists = existsSync3) {
+function resolveExecutable(command, platform, env, exists = existsSync4) {
   const windows = platform === "win32";
   const joinPath = windows ? win32.join : posix2.join;
   const extensions = windows ? orderExtensions((env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)) : [""];
@@ -3087,25 +3308,25 @@ var SOURCE_EXTENSIONS = /* @__PURE__ */ new Set([".py", ".js", ".mjs", ".cjs", "
 var SKIPPED = /* @__PURE__ */ new Set(["node_modules", ".venv", "venv", "bin", "obj", "dist", "target", "infra", "tests", "test", "__pycache__", ".git", STATE_DIR]);
 function readJson2(path) {
   try {
-    const value = JSON.parse(readFileSync4(path, "utf-8").replace(/^\uFEFF/, ""));
+    const value = JSON.parse(readFileSync5(path, "utf-8").replace(/^\uFEFF/, ""));
     return value && typeof value === "object" ? value : void 0;
   } catch {
     return void 0;
   }
 }
 function findFunctionDir(root) {
-  if (existsSync4(join4(root, "host.json"))) return root;
-  const yaml = existsSync4(join4(root, "azure.yaml")) ? readFileSync4(join4(root, "azure.yaml"), "utf-8") : "";
+  if (existsSync5(join6(root, "host.json"))) return root;
+  const yaml = existsSync5(join6(root, "azure.yaml")) ? readFileSync5(join6(root, "azure.yaml"), "utf-8") : "";
   for (const match of yaml.matchAll(/^\s+project:\s*["']?([^"'\s#]+)/gm)) {
     const candidate = resolve2(root, match[1]);
-    if (existsSync4(join4(candidate, "host.json"))) return candidate;
+    if (existsSync5(join6(candidate, "host.json"))) return candidate;
   }
-  const children = safeList(root).filter((name) => !SKIPPED.has(name) && existsSync4(join4(root, name, "host.json")));
-  return children.length === 1 ? join4(root, children[0]) : void 0;
+  const children = safeList(root).filter((name) => !SKIPPED.has(name) && existsSync5(join6(root, name, "host.json")));
+  return children.length === 1 ? join6(root, children[0]) : void 0;
 }
 function safeList(dir) {
   try {
-    return readdirSync3(dir);
+    return readdirSync4(dir);
   } catch {
     return [];
   }
@@ -3116,18 +3337,18 @@ function scanTriggers(dir) {
   const walk2 = (folder, depth) => {
     if (depth > 5 || files > 1e3) return;
     for (const name of safeList(folder)) {
-      const path = join4(folder, name);
+      const path = join6(folder, name);
       if (SKIPPED.has(name)) continue;
       let stats;
       try {
-        stats = statSync2(path);
+        stats = statSync3(path);
       } catch {
         continue;
       }
       if (stats.isDirectory()) walk2(path, depth + 1);
       else if (SOURCE_EXTENSIONS.has(extname(name).toLowerCase()) && stats.size < 1e6 && name !== "local.settings.json") {
         files++;
-        const text = readFileSync4(path, "utf-8");
+        const text = readFileSync5(path, "utf-8");
         for (const [kind, pattern] of TRIGGERS) if (pattern.test(text)) found.add(kind);
       }
     }
@@ -3136,26 +3357,26 @@ function scanTriggers(dir) {
   return [...found];
 }
 function ensureStateDir(dir) {
-  const state = join4(dir, STATE_DIR);
+  const state = join6(dir, STATE_DIR);
   mkdirSync(state, { recursive: true });
-  if (!existsSync4(join4(state, ".gitignore"))) writeFileSync(join4(state, ".gitignore"), "*\n");
+  if (!existsSync5(join6(state, ".gitignore"))) writeFileSync2(join6(state, ".gitignore"), "*\n");
   return state;
 }
 function tail(text) {
   return scrubText(text.split(/\r?\n/).slice(-TAIL_LINES).join("\n"));
 }
 function hashFiles(dir, files) {
-  const hash = createHash("sha256");
-  for (const file of files) hash.update(`${file}\0${existsSync4(join4(dir, file)) ? readFileSync4(join4(dir, file)) : ""}\0`);
+  const hash = createHash2("sha256");
+  for (const file of files) hash.update(`${file}\0${existsSync5(join6(dir, file)) ? readFileSync5(join6(dir, file)) : ""}\0`);
   return hash.digest("hex");
 }
 function ensureSettings(dir, language) {
-  const path = join4(dir, "local.settings.json");
+  const path = join6(dir, "local.settings.json");
   const existing = readJson2(path);
   if (existing) return { created: false, values: existing.Values ?? {} };
   const values = { FUNCTIONS_WORKER_RUNTIME: WORKER_RUNTIME[language] ?? language, AzureWebJobsStorage: "UseDevelopmentStorage=true" };
   if (language === "go") values.FUNCTIONS_CLI_NATIVE_LANGUAGE = "go";
-  writeFileSync(path, `${JSON.stringify({ IsEncrypted: false, Values: values }, null, 2)}
+  writeFileSync2(path, `${JSON.stringify({ IsEncrypted: false, Values: values }, null, 2)}
 `, { flag: "wx" });
   return { created: true, values };
 }
@@ -3180,7 +3401,7 @@ async function probeAzurite(deps, required) {
 }
 async function startAzurite(run, required) {
   const { deps, dir } = run;
-  const location = join4(ensureStateDir(dir), "azurite");
+  const location = join6(ensureStateDir(dir), "azurite");
   const process2 = deps.start("azurite", ["--silent", "--skipApiVersionCheck", "--location", location], { cwd: dir });
   if (process2) {
     run.azurite = { stop: () => process2.stop(), release: () => process2.release() };
@@ -3258,19 +3479,19 @@ async function install(run, language, skip, steps) {
   let env = deps.env;
   if (language === "go") env = { ...env, FUNCTIONS_CLI_NATIVE_LANGUAGE: "go" };
   if (language === "python") {
-    const bin = join4(dir, ".venv", deps.platform === "win32" ? "Scripts" : "bin");
-    const python = join4(bin, deps.platform === "win32" ? "python.exe" : "python");
-    env = { ...withPath(env, deps.platform, [bin]), VIRTUAL_ENV: join4(dir, ".venv"), languageWorkers__python__defaultExecutablePath: python };
+    const bin = join6(dir, ".venv", deps.platform === "win32" ? "Scripts" : "bin");
+    const python = join6(bin, deps.platform === "win32" ? "python.exe" : "python");
+    env = { ...withPath(env, deps.platform, [bin]), VIRTUAL_ENV: join6(dir, ".venv"), languageWorkers__python__defaultExecutablePath: python };
   }
   const inputs = language === "python" ? ["requirements.txt"] : language === "node" ? ["package.json", "package-lock.json"] : [];
-  if (skip || !inputs.length || !existsSync4(join4(dir, inputs[0]))) return { env, skipped: true };
-  const marker = join4(dir, STATE_DIR, "local-install.json");
+  if (skip || !inputs.length || !existsSync5(join6(dir, inputs[0]))) return { env, skipped: true };
+  const marker = join6(dir, STATE_DIR, "local-install.json");
   const hash = hashFiles(dir, inputs);
-  const installed = language === "python" ? existsSync4(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync4(join4(dir, "node_modules"));
+  const installed = language === "python" ? existsSync5(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync5(join6(dir, "node_modules"));
   if (installed && readJson2(marker)?.hash === hash) return { env, skipped: true };
   if (language === "python") {
     const python = String(env.languageWorkers__python__defaultExecutablePath);
-    const hasVenv = existsSync4(python);
+    const hasVenv = existsSync5(python);
     const uv = await deps.run("uv", ["--version"], { cwd: dir });
     if (!uv.notFound && uv.code === 0) {
       if (!hasVenv) await step(run, steps, "uv", ["venv", ".venv"]);
@@ -3284,10 +3505,10 @@ async function install(run, language, skip, steps) {
     }
   } else {
     await step(run, steps, "npm", ["install"]);
-    const scripts = readJson2(join4(dir, "package.json"))?.scripts;
+    const scripts = readJson2(join6(dir, "package.json"))?.scripts;
     if (scripts?.build) await step(run, steps, "npm", ["run", "build"]);
   }
-  writeFileSync(join4(ensureStateDir(dir), "local-install.json"), `${JSON.stringify({ language, hash }, null, 2)}
+  writeFileSync2(join6(ensureStateDir(dir), "local-install.json"), `${JSON.stringify({ language, hash }, null, 2)}
 `);
   return { env, skipped: false };
 }
@@ -3482,11 +3703,11 @@ function isLocalOnly(name) {
 }
 var TOOLING_TOP = /* @__PURE__ */ new Set(["infra", ".devcontainer", ".github", "azure.yaml"]);
 function excludeFilter(dir) {
-  const useDefaults = !existsSync5(join5(dir, ".funcignore"));
+  const useDefaults = !existsSync6(join7(dir, ".funcignore"));
   return (name) => isLocalOnly(name) || useDefaults && TOOLING_TOP.has(name.split("/")[0]);
 }
 function sha256(data) {
-  return createHash2("sha256").update(data).digest("hex");
+  return createHash3("sha256").update(data).digest("hex");
 }
 function planIdOf(appId, endpoint, packageSha) {
   return sha256(`${appId.toLowerCase()}
@@ -3510,12 +3731,12 @@ function projectDir(args) {
   return { dir, language: project.language, workerRuntime: project.workerRuntime };
 }
 function stateDir(dir) {
-  const state = join5(ensureStateDir(dir), "deploy");
+  const state = join7(ensureStateDir(dir), "deploy");
   mkdirSync2(state, { recursive: true });
   return state;
 }
 async function pack(context, dir, language, workerRuntime) {
-  const out = mkdtempSync(join5(tmpdir(), "func-pack-"));
+  const out = mkdtempSync2(join7(tmpdir2(), "func-pack-"));
   try {
     const env = { ...context.local.env };
     if (!workerRuntime) env.FUNCTIONS_WORKER_RUNTIME = WORKER_RUNTIME[language];
@@ -3527,13 +3748,13 @@ ${result3.stderr}`.trim().split(/\r?\n/).slice(-LOG_LINES).join("\n"));
     if (result3.notFound) {
       throw new ToolError(EXIT.precheck, "func is not on PATH.", { findings: [{ severity: "error", code: "CoreToolsMissing", message: "Packaging uses `func pack` from Core Tools 4.x.", fix: "Install Azure Functions Core Tools 4.x (`env check` shows the command)." }] });
     }
-    const zipName = readdirSync4(out).find((name) => name.toLowerCase().endsWith(".zip"));
+    const zipName = readdirSync5(out).find((name) => name.toLowerCase().endsWith(".zip"));
     if (result3.code !== 0 || !zipName) {
       throw new ToolError(EXIT.failed, result3.timedOut ? "`func pack` timed out." : "`func pack` failed.", { data: { packOutput: output }, findings: [{ severity: "error", code: "PackFailed", message: "The project could not be built or packaged.", fix: "Read data.packOutput, fix the build, and run `local verify` before deploying." }] });
     }
-    return { zip: readFileSync5(join5(out, zipName)), output };
+    return { zip: readFileSync6(join7(out, zipName)), output };
   } finally {
-    rmSync(out, { recursive: true, force: true });
+    rmSync2(out, { recursive: true, force: true });
   }
 }
 async function readSite(client, app) {
@@ -3593,13 +3814,13 @@ async function planDeploy(args, context, app) {
     }
   }
   const state = stateDir(dir);
-  const packagePath = join5(state, "package.zip");
-  writeFileSync2(packagePath, zip);
+  const packagePath = join7(state, "package.zip");
+  writeFileSync3(packagePath, zip);
   const packageSha256 = sha256(zip);
   const { endpoint, contentType } = endpointOf(host, hostingPlan, remoteBuild);
   const planId = planIdOf(app.id, endpoint, packageSha256);
   const saved = { planId, appId: app.id, endpoint, contentType, packageSha256 };
-  writeFileSync2(join5(state, "plan.json"), `${JSON.stringify(saved, null, 2)}
+  writeFileSync3(join7(state, "plan.json"), `${JSON.stringify(saved, null, 2)}
 `);
   const previous = await latest(client, host);
   const risk = app.slot ? "R1" : "R2";
@@ -3626,19 +3847,19 @@ async function planDeploy(args, context, app) {
 }
 function loadPlan(dir, planId, app) {
   const state = stateDir(dir);
-  const planPath = join5(state, "plan.json");
-  const packagePath = join5(state, "package.zip");
+  const planPath = join7(state, "plan.json");
+  const packagePath = join7(state, "package.zip");
   const mismatch = (message) => new ToolError(EXIT.precheck, message, {
     findings: [{ severity: "error", code: "PlanMismatch", message, fix: `Plan again without --approve: \`deploy code ${app.ref} --dir ${dir}\`, and show the new plan to the user.` }]
   });
-  if (!existsSync5(planPath) || !existsSync5(packagePath)) throw mismatch("No saved deployment plan was found (it is removed after use).");
+  if (!existsSync6(planPath) || !existsSync6(packagePath)) throw mismatch("No saved deployment plan was found (it is removed after use).");
   let saved;
   try {
-    saved = JSON.parse(readFileSync5(planPath, "utf-8"));
+    saved = JSON.parse(readFileSync6(planPath, "utf-8"));
   } catch {
     throw mismatch("The saved deployment plan is not valid JSON.");
   }
-  const zip = readFileSync5(packagePath);
+  const zip = readFileSync6(packagePath);
   if (saved.planId !== planId) throw mismatch(`--plan ${planId} is not the saved plan.`);
   if (saved.appId.toLowerCase() !== app.id.toLowerCase()) throw mismatch(`The saved plan targets ${saved.appId}, not ${app.id}.`);
   if (sha256(zip) !== saved.packageSha256 || planIdOf(saved.appId, saved.endpoint, saved.packageSha256) !== planId) throw mismatch("The package or plan changed after approval.");
@@ -3730,110 +3951,10 @@ var deployCommands = [
 ];
 
 // src/tools/app/commands/docs.ts
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 
 // src/tools/app/api.ts
 import { existsSync as existsSync7, readFileSync as readFileSync7 } from "node:fs";
-
-// src/tools/app/docs.ts
-import { existsSync as existsSync6, readdirSync as readdirSync5, readFileSync as readFileSync6, statSync as statSync3 } from "node:fs";
-import { join as join6, relative as relative2 } from "node:path";
-function slugify(title) {
-  return title.toLowerCase().replace(/^\d+[a-z]?\.\s*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
-function parseDoc(id, markdown) {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  let title = id;
-  const sections = [];
-  let current;
-  let inFence = false;
-  const flush = () => {
-    if (!current) return;
-    let slug = slugify(current.title) || "section";
-    let suffix = 2;
-    while (sections.some((section) => section.id === `${id}/${slug}`)) slug = `${slugify(current.title)}-${suffix++}`;
-    sections.push({ id: `${id}/${slug}`, file: id, title: current.title, content: current.lines.join("\n").trim() });
-  };
-  for (const line of lines) {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    if (!inFence && /^# /.test(line) && title === id) {
-      title = line.slice(2).trim();
-      continue;
-    }
-    if (!inFence && /^## /.test(line)) {
-      flush();
-      current = { title: line.slice(3).trim(), lines: [line] };
-      continue;
-    }
-    current?.lines.push(line);
-  }
-  flush();
-  return { id, title, content: markdown.trim(), sections };
-}
-function loadDocs(root) {
-  if (!existsSync6(root)) {
-    throw new ToolError(EXIT.failed, `Docs folder not found at ${root}. Reinstall the azure-functions-skills plugin.`);
-  }
-  const files = [];
-  const walk2 = (dir) => {
-    for (const entry of readdirSync5(dir).sort()) {
-      const full = join6(dir, entry);
-      if (statSync3(full).isDirectory()) walk2(full);
-      else if (entry.endsWith(".md")) {
-        const id = relative2(root, full).replaceAll("\\", "/").replace(/\.md$/, "").toLowerCase();
-        files.push(parseDoc(id, readFileSync6(full, "utf-8")));
-      }
-    }
-  };
-  walk2(root);
-  return files;
-}
-function findDoc(docs, id) {
-  const wanted = id.toLowerCase().replace(/\.md$/, "").replace(/^\/+/, "");
-  for (const file of docs) {
-    if (file.id === wanted) return file;
-    const section = file.sections.find((candidate) => candidate.id === wanted);
-    if (section) return section;
-  }
-  return void 0;
-}
-function tokenize(text) {
-  return text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length >= 2);
-}
-function searchDocs(docs, query2, limit) {
-  const terms = [...new Set(tokenize(query2))];
-  if (terms.length === 0) return [];
-  const hits = [];
-  for (const section of docs.flatMap((file) => file.sections)) {
-    const title = section.title.toLowerCase();
-    const body = section.content.toLowerCase();
-    let score = 0;
-    let matched = 0;
-    for (const term of terms) {
-      const inTitle = title.includes(term);
-      const occurrences = Math.min(countOccurrences(body, term), 10);
-      if (inTitle || occurrences > 0) matched++;
-      score += (inTitle ? 5 : 0) + occurrences;
-    }
-    if (score === 0) continue;
-    score *= matched / terms.length;
-    hits.push({ id: section.id, title: section.title, score: Math.round(score * 10) / 10, snippet: snippet(section.content, terms) });
-  }
-  return hits.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id)).slice(0, limit);
-}
-function countOccurrences(text, term) {
-  let count = 0;
-  for (let index = text.indexOf(term); index !== -1; index = text.indexOf(term, index + term.length)) count++;
-  return count;
-}
-function snippet(content, terms) {
-  const lines = content.split("\n").slice(1).filter((line2) => line2.trim());
-  const line = lines.find((candidate) => terms.some((term) => candidate.toLowerCase().includes(term))) ?? lines[0] ?? "";
-  const trimmed = line.trim();
-  return trimmed.length > 160 ? `${trimmed.slice(0, 157)}...` : trimmed;
-}
-
-// src/tools/app/api.ts
 function loadApiIndex(path) {
   if (!existsSync7(path)) throw new ToolError(EXIT.failed, `API index not found at ${path}. Reinstall the azure-functions-skills plugin.`);
   return JSON.parse(readFileSync7(path, "utf-8"));
@@ -3882,7 +4003,7 @@ function findOperations(index, query2, options) {
 
 // src/tools/app/learn.ts
 import { existsSync as existsSync8, readFileSync as readFileSync8 } from "node:fs";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 import { gunzipSync } from "node:zlib";
 var LEARN_INDEX_FILE = "learn-index.json.gz";
 var LEARN_PREFIX = "learn:";
@@ -3924,7 +4045,7 @@ var SECTION_TITLE_BOOST = 3;
 var ARTICLE_TITLE_BOOST = 1;
 var cache = /* @__PURE__ */ new Map();
 function loadLearnIndex(assetsDir2) {
-  const path = join7(assetsDir2, LEARN_INDEX_FILE);
+  const path = join8(assetsDir2, LEARN_INDEX_FILE);
   const cached = cache.get(path);
   if (cached) return cached;
   if (!assetsDir2 || !existsSync8(path)) return void 0;
@@ -4159,7 +4280,7 @@ var docsCommands = [
       const text = query(args.positionals, "api find");
       const method = stringFlag(args, "method");
       if (method && !/^(GET|PUT|PATCH|POST|DELETE)$/i.test(method)) throw new ToolError(EXIT.usage, "--method must be GET, PUT, PATCH, POST, or DELETE.");
-      const hits = findOperations(loadApiIndex(join8(context.referencesDir, "api-index.json")), text, { method, limit: intFlag(args, "top", 8, 25) });
+      const hits = findOperations(loadApiIndex(join9(context.referencesDir, "api-index.json")), text, { method, limit: intFlag(args, "top", 8, 25) });
       if (hits.length === 0) {
         return { summary: `No REST operation matches "${text}".`, data: [], next: ["Stop and ask the user; do not guess a URL."] };
       }
@@ -4380,9 +4501,9 @@ var envCommands = [
 ];
 
 // src/tools/app/commands/infra.ts
-import { createHash as createHash3 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync6, readFileSync as readFileSync9, statSync as statSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { basename, join as join9, relative as relative3, resolve as resolve5 } from "node:path";
+import { createHash as createHash4 } from "node:crypto";
+import { existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync6, readFileSync as readFileSync9, statSync as statSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync4 } from "node:fs";
+import { basename, join as join10, relative as relative3, resolve as resolve5 } from "node:path";
 var PREVIEW_TIMEOUT_MS = 6e5;
 var ENV_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 var VALUE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -4393,10 +4514,10 @@ var CHANGE = /^\s*(Create|Modify|Delete|Deploy|NoChange|Ignore|Skip|Unsupported)
 var TAIL_LINES2 = 30;
 var SUBSCRIPTIONS_API_VERSION = "2022-12-01";
 function sha2562(text) {
-  return createHash3("sha256").update(text).digest("hex");
+  return createHash4("sha256").update(text).digest("hex");
 }
 function stateDir2(dir) {
-  const state = join9(ensureStateDir(dir), "provision");
+  const state = join10(ensureStateDir(dir), "provision");
   mkdirSync3(state, { recursive: true });
   return state;
 }
@@ -4407,7 +4528,7 @@ ${result3.stderr}`.split(/\r?\n/).filter((line) => line.trim()).slice(-TAIL_LINE
 function projectDir2(args) {
   const dir = resolve5(stringFlag(args, "dir") ?? ".");
   if (!existsSync9(dir) || !statSync4(dir).isDirectory()) throw new ToolError(EXIT.usage, `--dir is not a folder: ${dir}`);
-  if (!existsSync9(join9(dir, "azure.yaml"))) {
+  if (!existsSync9(join10(dir, "azure.yaml"))) {
     throw new ToolError(EXIT.precheck, "The folder has no azure.yaml.", {
       findings: [{
         severity: "error",
@@ -4417,13 +4538,13 @@ function projectDir2(args) {
       }]
     });
   }
-  const yaml = readFileSync9(join9(dir, "azure.yaml"), "utf-8");
-  if (/^\s*provider:\s*["']?terraform/m.test(yaml) || existsSync9(join9(dir, "infra", "main.tf"))) {
+  const yaml = readFileSync9(join10(dir, "azure.yaml"), "utf-8");
+  if (/^\s*provider:\s*["']?terraform/m.test(yaml) || existsSync9(join10(dir, "infra", "main.tf"))) {
     throw new ToolError(EXIT.unsupported, "Terraform infrastructure is not supported by infra provision.", {
       next: ["Follow `docs search terraform function app` and run Terraform yourself with the user's approval."]
     });
   }
-  if (!existsSync9(join9(dir, "infra", "main.bicep"))) {
+  if (!existsSync9(join10(dir, "infra", "main.bicep"))) {
     throw new ToolError(EXIT.precheck, "The project has no infra/main.bicep.", {
       findings: [{ severity: "error", code: "NoBicep", message: "azd provisions the Bicep files under infra/.", fix: "Stage a template with `templates get <id> --stage` and copy its infra/ folder." }]
     });
@@ -4431,16 +4552,16 @@ function projectDir2(args) {
   return dir;
 }
 function filesFingerprint(dir) {
-  const files = [join9(dir, "azure.yaml")];
+  const files = [join10(dir, "azure.yaml")];
   const walk2 = (folder) => {
     for (const name of readdirSync6(folder).sort()) {
-      const path = join9(folder, name);
+      const path = join10(folder, name);
       if (statSync4(path).isDirectory()) walk2(path);
       else files.push(path);
     }
   };
-  walk2(join9(dir, "infra"));
-  const hash = createHash3("sha256");
+  walk2(join10(dir, "infra"));
+  const hash = createHash4("sha256");
   for (const file of files) hash.update(`${relative3(dir, file).replace(/\\/g, "/")}\0`).update(readFileSync9(file)).update("\0");
   return hash.digest("hex");
 }
@@ -4453,7 +4574,7 @@ function planIdOf2(fingerprint) {
 ${fingerprint}`).slice(0, 16);
 }
 function parameterInputs(dir) {
-  const path = join9(dir, "infra", "main.parameters.json");
+  const path = join10(dir, "infra", "main.parameters.json");
   if (!existsSync9(path)) return [];
   let parsed;
   try {
@@ -4470,7 +4591,7 @@ function parameterInputs(dir) {
   return inputs;
 }
 function bicepParams(dir) {
-  const text = readFileSync9(join9(dir, "infra", "main.bicep"), "utf-8");
+  const text = readFileSync9(join10(dir, "infra", "main.bicep"), "utf-8");
   const params = /* @__PURE__ */ new Map();
   let decorators = "";
   for (const line of text.split(/\r?\n/)) {
@@ -4512,7 +4633,7 @@ async function azd(context, dir, args, timeoutMs = 6e4) {
   return result3;
 }
 async function environmentValues(context, dir, environment) {
-  if (!existsSync9(join9(dir, ".azure", environment, ".env"))) return void 0;
+  if (!existsSync9(join10(dir, ".azure", environment, ".env"))) return void 0;
   const result3 = await azd(context, dir, ["env", "get-values", "-e", environment, "--output", "json"]);
   if (result3.code !== 0) throw new ToolError(EXIT.failed, `azd could not read environment ${environment}.`, { data: { output: tail2(result3) } });
   try {
@@ -4523,7 +4644,7 @@ async function environmentValues(context, dir, environment) {
 }
 function defaultEnvironment(dir) {
   try {
-    return JSON.parse(readFileSync9(join9(dir, ".azure", "config.json"), "utf-8")).defaultEnvironment;
+    return JSON.parse(readFileSync9(join10(dir, ".azure", "config.json"), "utf-8")).defaultEnvironment;
   } catch {
     return void 0;
   }
@@ -4541,11 +4662,11 @@ function parseChanges(output) {
   return output.split(/\r?\n/).map((line) => CHANGE.exec(line)).filter((match) => Boolean(match)).map((match) => ({ action: match[1], type: match[2], name: match[3] }));
 }
 function savePlan(dir, plan) {
-  writeFileSync3(join9(stateDir2(dir), "plan.json"), `${JSON.stringify(plan, null, 2)}
+  writeFileSync4(join10(stateDir2(dir), "plan.json"), `${JSON.stringify(plan, null, 2)}
 `);
 }
 function loadPlan2(dir, planId) {
-  const path = join9(stateDir2(dir), "plan.json");
+  const path = join10(stateDir2(dir), "plan.json");
   if (!existsSync9(path)) throw new ToolError(EXIT.precheck, "No saved provisioning plan was found (it is removed after use).", { next: ["Run `infra provision` without --plan to plan again."] });
   const plan = JSON.parse(readFileSync9(path, "utf-8"));
   if (plan.planId !== planId) {
@@ -4679,7 +4800,7 @@ async function applyProvision(args, context, planId) {
       findings: [{ severity: "error", code: "PlanMismatch", message: "azure.yaml, infra/, or the azd environment differ from what was approved.", fix: "Plan again and get approval for the new plan." }]
     });
   }
-  unlinkSync2(join9(stateDir2(dir), "plan.json"));
+  unlinkSync2(join10(stateDir2(dir), "plan.json"));
   const waitSeconds = intFlag(args, "wait", 1800, 3600);
   const started = Date.now();
   const result3 = await azd(context, dir, ["provision", "--no-prompt", "-e", plan.environment], waitSeconds * 1e3);
@@ -5241,7 +5362,7 @@ var networkCommands = [
 
 // src/tools/app/commands/rest.ts
 import { existsSync as existsSync10 } from "node:fs";
-import { join as join10 } from "node:path";
+import { join as join11 } from "node:path";
 var METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]);
 var MAX_OUTPUT_CHARS = 8e4;
 function resolveTarget(raw) {
@@ -5315,7 +5436,7 @@ function buildUrl2(target, args, method, context) {
   const hasVersion = /[?&]api-version=/i.test(target.url);
   if (target.kind === "arm" && !hasVersion) {
     const explicit = stringFlag(args, "api-version");
-    const indexPath = join10(context.referencesDir, "api-index.json");
+    const indexPath = join11(context.referencesDir, "api-index.json");
     const version = explicit ?? (existsSync10(indexPath) ? lookupApiVersion(loadApiIndex(indexPath).operations, method, target.path) : void 0);
     if (!version) {
       throw new ToolError(EXIT.usage, `No pinned api-version for ${target.path}. Pass --api-version.`, {
@@ -5581,8 +5702,8 @@ var slotsCommands = [
 ];
 
 // src/tools/app/commands/templates.ts
-import { existsSync as existsSync11, mkdirSync as mkdirSync4, readdirSync as readdirSync7, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname2, join as join11, relative as relative4, resolve as resolve6, sep as sep2 } from "node:path";
+import { existsSync as existsSync11, mkdirSync as mkdirSync4, readdirSync as readdirSync7, writeFileSync as writeFileSync5 } from "node:fs";
+import { dirname as dirname2, join as join12, relative as relative4, resolve as resolve6, sep as sep2 } from "node:path";
 
 // src/tools/app/tarball.ts
 import { gunzipSync as gunzipSync2 } from "node:zlib";
@@ -5667,7 +5788,7 @@ var MANIFEST_SOURCES = [
 ];
 var HOSTED_SKILLS = "hosted-skills";
 var LIST_LIMIT = 40;
-var STAGE_ROOT = join11(".azure-functions", "templates");
+var STAGE_ROOT = join12(".azure-functions", "templates");
 var IGNORED_ENTRIES = /* @__PURE__ */ new Set([".git", ".azure-functions"]);
 var MANIFEST_LANGUAGES = {
   python: ["Python"],
@@ -5771,7 +5892,7 @@ function writeAll(target, files) {
   for (const file of files) {
     const path = resolve6(target, file.path);
     mkdirSync4(dirname2(path), { recursive: true });
-    writeFileSync4(path, file.content, { flag: "wx" });
+    writeFileSync5(path, file.content, { flag: "wx" });
   }
 }
 var templatesCommands = [
@@ -5838,7 +5959,7 @@ var templatesCommands = [
         throw new ToolError(EXIT.usage, `Unknown template "${id}". Use an id from \`templates list\`.`, { data: suggestions(manifest.templates, id) });
       }
       const staged = boolFlag(args, "stage") || hasContent(dir);
-      const target = staged ? join11(dir, STAGE_ROOT, template.id) : dir;
+      const target = staged ? join12(dir, STAGE_ROOT, template.id) : dir;
       if (staged && existsSync11(target)) {
         throw new ToolError(EXIT.precheck, `${relative4(dir, target)} already exists from an earlier run.`, { next: [`Merge from that copy, or delete ${target} and rerun.`] });
       }
@@ -5860,7 +5981,7 @@ var templatesCommands = [
         writeAll(resolve6(target), files);
         if (staged) {
           const source2 = { id: template.id, repositoryUrl: template.repositoryUrl, gitRef: template.gitRef, folderPath: template.folderPath, manifestVersion: manifest.version, fetchedAt: context.now().toISOString() };
-          writeFileSync4(join11(target, ".template.json"), `${JSON.stringify(source2, null, 2)}
+          writeFileSync5(join12(target, ".template.json"), `${JSON.stringify(source2, null, 2)}
 `);
         }
       }

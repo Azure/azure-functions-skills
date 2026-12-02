@@ -13,11 +13,13 @@ Use for: restart, start, stop, swap slots, sync triggers, call or run a function
 | Run a non-HTTP function | R1 | `functions invoke --app <app> --function <name> [--body <input>]` |
 | Stop, start, sync triggers | R2 stop, R1 others | `docs get operations`, then `rest` |
 
-Run write commands without `--approve` first to get the plan; rerun with `--approve` after
-approval. Add `--slot <name>` to target a slot.
+If the outcome is not already approved, run write commands without `--approve` to get the plan
+and wait for approval before rerunning. Add `--slot <name>` to target a slot.
 
 ## Guardrails
 
+- If the user already approved the outcome, run changes needed to reach it with `--approve`.
+  Do not stop at the plan. List each change in your reply.
 - **Stop** takes the Functions host offline, not ARM management. SCM state is separate.
   State the outage before approval.
 - **Swap into production**: run `slots list` first and show the source slot's last deployment,

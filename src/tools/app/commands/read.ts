@@ -1,10 +1,11 @@
 import { boolFlag, durationFlag, intFlag, stringFlag } from '../args.js';
 import { AzureError, LOGS_ENDPOINT, LOGS_RESOURCE, SCM_RESOURCE, type AzureClient } from '../azure.js';
-import { scmHost, summarizeApp, type Plan, type Site, type SiteConfig } from '../inspect.js';
+import { checkStorageKeys, parseStorageConnections } from '../checks/storage.js';
+import { detectPlan, scmHost, summarizeApp, type Plan, type Site, type SiteConfig } from '../inspect.js';
 import { EXIT, ToolError, type Finding } from '../output.js';
 import { redactSettings, scrubText } from '../redact.js';
 import { WEB_API_VERSION, queryGraph, validateScope, type AppTarget } from '../target.js';
-import { appTarget as target, tryRead } from './common.js';
+import { appTarget as target, armList, RECENT_DATA_ADVICE, tryRead } from './common.js';
 import { readSlotConfigNames } from './settings.js';
 import type { CommandSpec } from './types.js';
 
@@ -128,7 +129,7 @@ export const readCommands: CommandSpec[] = [
   {
     name: 'app inspect',
     usage: 'app inspect --app <name|id> [--slot <s>]',
-    description: 'Summarize plan, runtime, scale, identity, security, and network, with findings.',
+    description: 'Summarize region, plan, OS, runtime, slots, scale, identity, security, network, and storage, with findings.',
     handler: async (args, { client }) => {
       const app = await target(client, args);
       const [site, config, settings] = await Promise.all([
@@ -136,11 +137,22 @@ export const readCommands: CommandSpec[] = [
         client.arm<SiteConfig>('GET', `${app.id}/config/web`, WEB_API_VERSION),
         listSettings(client, app),
       ]);
-      const plan = site.properties.serverFarmId ? await client.arm<Plan>('GET', site.properties.serverFarmId, WEB_API_VERSION) : undefined;
-      const { data, findings } = summarizeApp(site, config, plan, settings.properties);
+      const appSettings = settings.properties ?? {};
+      const planRead = site.properties.serverFarmId ? client.arm<Plan>('GET', site.properties.serverFarmId, WEB_API_VERSION) : Promise.resolve(undefined);
+      const [plan, storageKeys, slotResources] = await Promise.all([
+        planRead,
+        checkStorageKeys(client, parseStorageConnections(appSettings)),
+        app.slot ? [] : planRead.then(plan => detectPlan(site, plan) === 'FlexConsumption'
+          ? []
+          : tryRead(() => armList<{ name: string }>(client, `${app.siteId}/slots`, WEB_API_VERSION))),
+      ]);
+      const { data, findings } = summarizeApp(site, config, plan, appSettings, storageKeys);
+      const slots = (slotResources ?? []).map(slot => slot.name.split('/').pop() ?? slot.name);
+      const slotSummary = slotResources ? `${slots.length} slot(s)` : 'slots not verified';
+      const runtime = [data.runtime.stack, data.runtime.version].filter(Boolean).join(' ') || 'unknown runtime';
       return {
-        summary: `${site.name}: ${String(data.hostingPlan)}, ${site.properties.state ?? 'unknown state'}, ${findings.length} finding(s).`,
-        data,
+        summary: `${site.name} in ${site.location}: ${data.hostingPlan} (${data.plan?.sku ?? site.properties.sku ?? 'unknown SKU'}), ${data.os}, ${runtime}, ${site.properties.state ?? 'unknown state'}, ${slotSummary}, ${findings.length} finding(s).`,
+        data: { ...data, slots },
         findings,
         next: ['`functions list`, `settings list`, `deployments list`, `logs query`, and `changes` take the same --app.'],
       };
@@ -262,7 +274,7 @@ export const readCommands: CommandSpec[] = [
       const rows = table.rows.slice(0, top).map(row => Object.fromEntries(table.columns.map((column, i) => [column.name, cell(row[i])])));
       const findings: Finding[] = [];
       if (table.rows.length === 0) {
-        findings.push({ severity: 'info', code: 'NoRows', message: 'No rows. Telemetry usually arrives 1-5 minutes after the event.', fix: 'Widen --since or retry shortly.' });
+        findings.push({ severity: 'info', code: 'NoRows', message: 'No rows. Telemetry usually arrives 1-5 minutes after the event.', fix: RECENT_DATA_ADVICE });
         if (preset) {
           const roles = await tryRead(() => runQuery('union requests, traces, exceptions | summarize count() by cloud_RoleName | top 5 by count_'));
           const names = (roles?.tables[0]?.rows ?? []).map(row => String(row[0])).filter(name => name && name.toLowerCase() !== app.name.toLowerCase());

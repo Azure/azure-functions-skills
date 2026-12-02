@@ -14,18 +14,15 @@ work. Errors in a running app go to the diagnose playbook instead.
    - More than one `host.json`: ask which app, or check each one separately.
 2. Read the tool's `findings` first. They are rule-based (`source: rule-data`, `lifecycle`) and
    carry `status`, `deadline`, and `evidence`. Do not repeat these checks by hand.
-3. Then judge what a script cannot. Open only the recipes that match the project:
+3. Then judge what a script cannot. For a local project, read `data.reviewChecklist.file` once.
+   It contains the matching recipes; do not call `docs get` for each one. If the user narrows
+   the scope (for example "only security"), use only the relevant parts. For a deployed app:
 
-| Project has | Recipe |
+| Scope | Recipe |
 | --- | --- |
-| Always | `docs get review/source-only-checks` (rows the tool did not report) |
-| Code to review | `docs get review/ai-semantic-checks` |
-| Language-specific code | `docs get review/language-checks` (only that language's section) |
-| A dependency manifest | `docs get review/supply-chain-checks` |
-| Bicep, ARM, Terraform, azd, or a deployed app | `docs get review/iac-azure-resource-checks` |
+| A deployed app (resource configuration) | `docs get review/iac-azure-resource-checks` |
 | A deployed app (best practices, production readiness) | `docs get review/best-practices-checklist` |
 
-   If the user narrows the scope (for example "only security"), open only those recipes.
    For a deployed app, `check app` already returns `data.facts.access` (public access, IP and SCM
    restrictions, Easy Auth, basic auth) and `data.facts.alertRules`; use them instead of reading
    those resources again. Collect other evidence with read commands before judging: `app inspect`,

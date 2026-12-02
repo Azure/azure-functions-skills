@@ -9,9 +9,10 @@ and cite the Learn section you used. Do not answer product facts from memory.
 
 ## Steps
 
-1. Resolve the target: `app find --name <part>`, then `app inspect --app <app>`. Ask the user
-   if more than one app matches.
-2. Run only the reads the question needs:
+1. Run `app inspect --app <app>` first. It returns region, plan, SKU, OS, runtime, slots, scale,
+   identity, network, and storage in one call. If you have only a partial name, use
+   `app find --name <part>` to resolve it and ask the user if more than one app matches.
+2. Add other reads only for what `app inspect` does not cover:
 
 | Question | Command |
 | --- | --- |
@@ -22,7 +23,7 @@ and cite the Learn section you used. Do not answer product facts from memory.
 | Platform health (Resource Health) | `health --app <app>` |
 | Executions, 5xx, instances over time | `metrics --app <app> [--since 24h] [--metric <a,b>]` |
 | Deployment history | `deployments list --app <app>` |
-| Slots and sticky settings | `slots list --app <app>` |
+| Sticky settings and slot details beyond names | `slots list --app <app>` |
 | What changed | `changes --app <app> --since 24h` |
 | Logs | `logs query --app <app> --preset <errors\|exceptions\|failures\|requests\|traces\|instances>` |
 | Near-real-time telemetry | Application Insights Live Metrics, when configured |

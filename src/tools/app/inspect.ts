@@ -1,3 +1,4 @@
+import type { StorageKeyResult } from './checks/storage.js';
 import type { Finding } from './output.js';
 
 export type HostingPlan = 'FlexConsumption' | 'Consumption' | 'Premium' | 'Dedicated' | 'ContainerApps';
@@ -96,7 +97,7 @@ function storageMode(settings: Record<string, string>): 'identity' | 'connection
 }
 
 /** Builds the `app inspect` summary from ARM documents. Settings are only used for well-known non-secret checks. */
-export function summarizeApp(site: Site, config: SiteConfig, plan: Plan | undefined, settings: Record<string, string>): { data: Record<string, unknown>; findings: Finding[] } {
+export function summarizeApp(site: Site, config: SiteConfig, plan: Plan | undefined, settings: Record<string, string>, storageKeys: readonly StorageKeyResult[] = []) {
   const hostingPlan = detectPlan(site, plan);
   const runtime = runtimeOf(site, config, settings);
   const storage = storageMode(settings);
@@ -112,6 +113,15 @@ export function summarizeApp(site: Site, config: SiteConfig, plan: Plan | undefi
   if (!appInsights) findings.push({ severity: 'warning', code: 'NoAppInsights', message: 'Application Insights is not configured, so `logs query` has no data.', fix: 'Add APPLICATIONINSIGHTS_CONNECTION_STRING (R1).' });
   if (storage === 'missing') findings.push({ severity: 'error', code: 'NoHostStorage', message: 'AzureWebJobsStorage is not configured; the host cannot start.', fix: 'Configure AzureWebJobsStorage or AzureWebJobsStorage__accountName with a managed identity.' });
   if (storage === 'connectionString') findings.push({ severity: 'info', code: 'StorageKeyAuth', message: 'Host storage uses a connection string (shared key).', fix: 'Prefer identity-based AzureWebJobsStorage__accountName with a managed identity.' });
+  for (const { setting, account, status } of storageKeys) {
+    if (status === 'stale-key') {
+      findings.push({ severity: 'error', code: 'StorageKeyStale', message: `${setting} has a stale key for ${account}; the host cannot reach storage with this key.`, fix: 'Set a current key or move to identity-based authentication (R1). Check every setting listed in data.storageKeys.' });
+    } else if (status === 'account-not-found') {
+      findings.push({ severity: 'error', code: 'StorageAccountNotFound', message: `Storage account ${account} used by ${setting} was not found in the accessible subscriptions.`, fix: 'Verify the account name and that the signed-in identity can find the account.' });
+    } else if (status === 'unreadable') {
+      findings.push({ severity: 'info', code: 'StorageKeyUnreadable', message: `Could not verify the key for ${setting} on ${account}.`, fix: 'Check Resource Graph access and permission to list storage keys.' });
+    }
+  }
   const extension = settings.FUNCTIONS_EXTENSION_VERSION;
   if (extension && /^~[123]$/.test(extension)) findings.push({ severity: 'error', code: 'UnsupportedHostVersion', message: `FUNCTIONS_EXTENSION_VERSION is ${extension}, which is out of support.`, fix: 'Migrate to ~4.' });
   if (hostingPlan === 'FlexConsumption') {
@@ -129,11 +139,12 @@ export function summarizeApp(site: Site, config: SiteConfig, plan: Plan | undefi
     : undefined;
 
   const flex = p.functionAppConfig;
-  const data: Record<string, unknown> = {
+  const data = {
     name: site.name,
     id: site.id,
     location: site.location,
     kind: site.kind,
+    os: site.kind?.toLowerCase().includes('linux') ? 'Linux' : 'Windows',
     state: p.state,
     defaultHostName: p.defaultHostName,
     scmHost: scmHost(site),
@@ -146,6 +157,7 @@ export function summarizeApp(site: Site, config: SiteConfig, plan: Plan | undefi
       : { functionAppScaleLimit: c.functionAppScaleLimit ?? undefined, minimumElasticInstanceCount: c.minimumElasticInstanceCount ?? undefined, alwaysOn: c.alwaysOn },
     deploymentStorage: flex?.deployment?.storage ? { type: flex.deployment.storage.type, container: flex.deployment.storage.value, authentication: flex.deployment.storage.authentication?.type } : undefined,
     hostStorage: storage,
+    ...(storageKeys.length ? { storageKeys } : {}),
     appInsights,
     identity,
     security: { httpsOnly: p.httpsOnly, minTlsVersion: c.minTlsVersion, ftpsState: c.ftpsState, http20Enabled: c.http20Enabled },

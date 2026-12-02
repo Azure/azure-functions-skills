@@ -4,7 +4,7 @@ import { planKind } from '../checks/app.js';
 import type { Plan, Site } from '../inspect.js';
 import { EXIT, ToolError, type Finding } from '../output.js';
 import { WEB_API_VERSION, type AppTarget } from '../target.js';
-import { appTarget as target, tryRead } from './common.js';
+import { appTarget as target, RECENT_DATA_ADVICE, tryRead } from './common.js';
 import { readHostStatus } from './ops.js';
 import { findAppInsights, roleName } from './read.js';
 import type { CommandSpec } from './types.js';
@@ -124,7 +124,7 @@ function summarize(series: MetricSeries, definition: MetricDefinition | undefine
     interval,
     value,
     maximum: maxima.length ? Math.max(...maxima) : key === 'maximum' ? value : null,
-    points: points.slice(-MAX_POINTS),
+    points: points.filter(point => point.value !== 0).slice(-MAX_POINTS),
     ...(failed ? { error: `${series.errorCode}: ${series.errorMessage ?? ''}`.trim() } : {}),
   };
 }
@@ -274,8 +274,11 @@ export const monitorCommands: CommandSpec[] = [
         }
       }
       const answered = metrics.filter(metric => !metric.error);
-      if ((answered.length || !metrics.length) && !answered.some(metric => metric.points.length)) {
+      if ((answered.length || !metrics.length) && answered.every(metric => metric.value === null)) {
         findings.push({ severity: 'info', code: 'NoMetricData', message: 'No metric data points in the window.', fix: 'Widen --since; metrics can lag a few minutes, and an idle app reports none.' });
+      }
+      if (!failed.length && metrics.every(metric => metric.value === 0 || metric.value === null) && (requests?.requests ?? 0) === 0) {
+        findings.push({ severity: 'info', code: 'RecentDataMayLag', message: `Platform metrics lag about 3 minutes and Application Insights 1-5 minutes. ${RECENT_DATA_ADVICE}` });
       }
       return {
         summary: `${metrics.length} metric(s) for ${app.label} over ${since.iso} at ${interval}.`,

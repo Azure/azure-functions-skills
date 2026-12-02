@@ -34,6 +34,86 @@ const VNET_ID = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsof
 const SUBNET_ID = `${VNET_ID}/subnets/snet-func`;
 const FLEX_SITE = { id: APP_ID, name: 'func-demo', location: 'japaneast', properties: { functionAppConfig: { runtime: { name: 'python' } }, virtualNetworkSubnetId: null } };
 
+describe('app inspect', () => {
+  it('reports the region, SKU, OS, runtime, and slot names in one overview', async () => {
+    const plan = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Web/serverfarms/plan`;
+    const routes = [
+      on('GET', `${APP_ID}?`, { ...FLEX_SITE, kind: 'functionapp,linux', properties: { state: 'Running', serverFarmId: plan } }),
+      on('GET', '/plan?', { name: 'plan', sku: { name: 'EP1', tier: 'ElasticPremium' } }),
+      on('GET', `${APP_ID}/config/web`, { properties: { linuxFxVersion: 'Python|3.12' } }),
+      on('POST', `${APP_ID}/config/appsettings/list`, { properties: { AzureWebJobsStorage__accountName: 'storage' } }),
+      on('GET', `${APP_ID}/slots?`, { value: [{ name: 'func-demo/staging' }, { name: 'preview' }] }),
+    ];
+    const result = envelope((await runCli(['app', 'inspect', '--app', APP_ID], deps(fakeFetch(routes)))).output);
+    expect(result.data).toMatchObject({ location: 'japaneast', os: 'Linux', slots: ['staging', 'preview'] });
+    expect(result.summary).toContain('func-demo in japaneast: Premium (EP1), Linux, python 3.12, Running, 2 slot(s)');
+  });
+
+  it.each(['flex', 'slot', 'unreadable'] as const)('handles %s slot discovery without failing the overview', async mode => {
+    const id = mode === 'slot' ? `${APP_ID}/slots/staging` : APP_ID;
+    const calls: Call[] = [];
+    const routes = [
+      on('GET', `${id}?`, mode === 'flex' ? FLEX_SITE : { ...FLEX_SITE, properties: {} }),
+      on('GET', `${id}/config/web`, { properties: {} }),
+      on('POST', `${id}/config/appsettings/list`, { properties: {} }),
+      on('GET', `${id}/slots?`, {}, 403),
+    ];
+    const result = await runCli(['app', 'inspect', '--app', id], deps(fakeFetch(routes, calls)));
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(envelope(result.output).data).toMatchObject({ slots: [] });
+    expect(calls.some(call => call.url.includes(`${id}/slots?`))).toBe(mode === 'unreadable');
+    expect(envelope(result.output).data).not.toHaveProperty('storageKeys');
+  });
+
+  it('checks both keys once per storage account and never returns keys or ARM errors', async () => {
+    const accounts = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Storage/storageAccounts`;
+    const calls: Call[] = [];
+    const current1 = 'fixture-current-one==';
+    const current2 = 'fixture-current-two==';
+    const stale = 'fixture-stale-value==';
+    const connect = (account: string, key: string): string => `DefaultEndpointsProtocol=https;AccountName=${account};AccountKey=${key};EndpointSuffix=core.windows.net`;
+    const routes = [
+      on('GET', `${APP_ID}?`, FLEX_SITE),
+      on('GET', `${APP_ID}/config/web`, { properties: {} }),
+      on('POST', `${APP_ID}/config/appsettings/list`, { properties: {
+        AzureWebJobsStorage: connect('existing', current1),
+        CUSTOM_CURRENT: `accountkey=${current2}; accountname=existing`,
+        DEPLOYMENT_STORAGE_CONNECTION_STRING: connect('existing', stale),
+        WEBSITE_CONTENTAZUREFILECONNECTIONSTRING: connect('existing', stale),
+        CUSTOM_MISSING: connect('missing', stale),
+        CUSTOM_FORBIDDEN: connect('forbidden', stale),
+        NOT_A_CONNECTION: 'UseDevelopmentStorage=true',
+      } }),
+      on('POST', 'ResourceGraph', { data: ['existing', 'forbidden'].map(name => ({ name, id: `${accounts}/${name}` })) }),
+      on('POST', `${accounts}/existing/listKeys`, { keys: [{ keyName: 'key1', value: current1 }, { keyName: 'key2', value: current2 }] }),
+      on('POST', `${accounts}/forbidden/listKeys`, { error: { code: 'Forbidden', message: stale } }, 403),
+    ];
+    const result = await runCli(['app', 'inspect', '--app', APP_ID], deps(fakeFetch(routes, calls)));
+    expect(result.exitCode).toBe(EXIT.ok);
+    const out = envelope(result.output);
+    expect(JSON.stringify(out)).not.toMatch(/fixture-(?:current|stale)/);
+    expect(out.data).toHaveProperty('storageKeys', [
+      { setting: 'AzureWebJobsStorage', account: 'existing', status: 'current' },
+      { setting: 'CUSTOM_CURRENT', account: 'existing', status: 'current' },
+      { setting: 'DEPLOYMENT_STORAGE_CONNECTION_STRING', account: 'existing', status: 'stale-key' },
+      { setting: 'WEBSITE_CONTENTAZUREFILECONNECTIONSTRING', account: 'existing', status: 'stale-key' },
+      { setting: 'CUSTOM_MISSING', account: 'missing', status: 'account-not-found' },
+      { setting: 'CUSTOM_FORBIDDEN', account: 'forbidden', status: 'unreadable' },
+    ]);
+    expect(out.findings.filter(item => item.code === 'StorageKeyStale')).toHaveLength(2);
+    expect(out.findings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'StorageAccountNotFound', severity: 'error' }),
+      expect.objectContaining({ code: 'StorageKeyUnreadable', severity: 'info' }),
+    ]));
+    const graph = calls.filter(call => call.url.includes('ResourceGraph'));
+    expect(graph).toHaveLength(1);
+    expect(JSON.stringify(graph[0].body)).not.toMatch(/fixture-(?:current|stale)/);
+    const keys = calls.filter(call => call.method === 'POST' && call.url.includes('/listKeys'));
+    expect(keys).toHaveLength(2);
+    expect(keys.every(call => call.url.endsWith('/listKeys?api-version=2023-05-01'))).toBe(true);
+  });
+});
+
 describe('args', () => {
   it('keeps every value of a repeated flag', () => {
     expect(listFlag(parseArgs(['--query', 'a=1', '--query', 'b=2']), 'query')).toEqual(['a=1', 'b=2']);
@@ -331,6 +411,9 @@ describe('read command additions', () => {
     expect(result.exitCode).toBe(EXIT.ok);
     const finding = envelope(result.output).findings.find(item => item.code === 'NoRowsForRoleName');
     expect(JSON.stringify(finding)).toContain('func-demo-staging');
+    expect(envelope(result.output).findings).toContainEqual(expect.objectContaining({
+      code: 'NoRows', fix: expect.stringMatching(/wait 2 minutes and query once more before reporting zero/i),
+    }));
   });
 
   it('adds a KQL hint when the query is rejected', async () => {

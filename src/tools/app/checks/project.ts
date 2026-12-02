@@ -228,6 +228,17 @@ class ProjectScan {
     return this.files.filter(file => posix.basename(file) === name);
   }
 
+  reviewInputs(): { hasDependencies: boolean; hasIaC: boolean } {
+    return {
+      hasDependencies: this.files.some(file => /(?:^|\/)(?:package\.json|requirements\.txt|pom\.xml|build\.gradle|go\.mod)$|\.csproj$/i.test(file)),
+      hasIaC: this.files.some(file => {
+        if (/\.(?:bicep|tf|tf\.json)$|(?:^|\/)azure\.yaml$/i.test(file)) return true;
+        if (!/\.json$/i.test(file) || /(?:^|\/)local\.settings\.json$/i.test(file)) return false;
+        return /"\$schema"\s*:\s*"https?:\/\/schema\.management\.azure\.com\/schemas\/[^"]*deploymentTemplate\.json(?:#[^"]*)?"/i.test(this.read(file) ?? '');
+      }),
+    };
+  }
+
   run(): void {
     const hostFiles = this.named('host.json');
     this.facts.functionRoots = hostFiles.map(file => posix.dirname(file));
@@ -604,9 +615,9 @@ class ProjectScan {
 }
 
 /** Scans a local Azure Functions project with deterministic rules. Read-only and bounded; never returns setting values. */
-export function scanProject(root: string, loaded: LoadedLifecycle, day: string): { facts: ProjectFacts; findings: CheckFinding[] } {
+export function scanProject(root: string, loaded: LoadedLifecycle, day: string) {
   if (!existsSync(root) || !lstatSync(root).isDirectory()) throw new Error(`The folder does not exist: ${root}`);
   const scan = new ProjectScan(root, loaded, day);
   scan.run();
-  return { facts: scan.facts, findings: scan.findings };
+  return { facts: scan.facts, findings: scan.findings, reviewInputs: scan.reviewInputs() };
 }

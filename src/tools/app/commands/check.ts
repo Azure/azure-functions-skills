@@ -1,7 +1,11 @@
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { boolFlag, stringFlag, type ParsedArgs } from '../args.js';
 import { checkApp } from '../checks/app.js';
 import { scanProject } from '../checks/project.js';
+import { findDoc, loadDocs } from '../docs.js';
 import type { Plan, Site, SiteConfig } from '../inspect.js';
 import { deadlineStatus, LANGUAGE_WARNING_DAYS, LANGUAGES, loadLifecycle, sortFindings, today, type CheckFinding, type Language } from '../lifecycle.js';
 import { EXIT, ToolError } from '../output.js';
@@ -12,6 +16,9 @@ import type { CommandSpec, ToolContext } from './types.js';
 const OFFLINE_NOTE = '--offline uses only the bundled snapshot; otherwise a newer published copy and live functionAppStacks dates are used (data.provenance says which).';
 const METRIC_ALERTS_API_VERSION = '2018-03-01';
 const LOG_ALERTS_API_VERSION = '2023-12-01';
+const LANGUAGE_SECTIONS: Readonly<Record<string, string | undefined>> = {
+  dotnet: 'c-net', node: 'node-js-typescript', python: 'python', java: 'java', powershell: 'powershell', go: 'go',
+};
 
 interface AllowPolicy {
   properties?: { allow?: boolean };
@@ -37,6 +44,31 @@ function nextSteps(findings: readonly CheckFinding[], recheck: string): string[]
   }
   next.push(`After a fix, run \`${recheck}\` again.`);
   return next;
+}
+
+function writeReviewChecklist(referencesDir: string, scan: ReturnType<typeof scanProject>): { file: string; recipes: string[]; chars: number } {
+  const recipes = ['review/source-only-checks', 'review/ai-semantic-checks'];
+  const section = LANGUAGE_SECTIONS[scan.facts.language ?? ''];
+  if (section) recipes.push(`review/language-checks/${section}`);
+  if (scan.reviewInputs.hasDependencies) recipes.push('review/supply-chain-checks');
+  if (scan.reviewInputs.hasIaC) recipes.push('review/iac-azure-resource-checks');
+  const docs = loadDocs(referencesDir);
+  const content = '# Azure Functions review checklist\n\n' + recipes.map(id => {
+    const doc = findDoc(docs, id);
+    if (!doc) throw new ToolError(EXIT.failed, `Review recipe ${id} is missing. Reinstall the azure-functions-skills plugin.`);
+    return doc.content;
+  }).join('\n\n---\n\n') + '\n';
+  const hash = createHash('sha256').update(scan.facts.projectPath).digest('hex').slice(0, 24);
+  const file = join(tmpdir(), `azure-functions-review-${hash}.md`);
+  const staging = mkdtempSync(join(tmpdir(), 'azure-functions-review-'));
+  try {
+    const pending = join(staging, 'checklist.md');
+    writeFileSync(pending, content, { encoding: 'utf8', mode: 0o600 });
+    renameSync(pending, file);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+  return { file, recipes, chars: content.length };
 }
 
 async function languages(args: ParsedArgs, context: ToolContext) {
@@ -89,7 +121,7 @@ export const checkCommands: CommandSpec[] = [
     usage: 'check project [--dir <path>] [--offline]',
     description: 'Scan a local Functions project with deterministic rules: lifecycle, configuration, packaging, and secret files.',
     details: [
-      'Read-only; scans up to 4 folders deep and 2000 files. Reads setting names only, never setting values.',
+      'Does not modify the project; scans up to 4 folders deep and 2000 files. Writes the matching review checklist to a temporary file.',
       'Each finding has code (rule ID), status, severity, deadline, source, and evidence (file, line, property).',
       OFFLINE_NOTE,
     ],
@@ -103,9 +135,10 @@ export const checkCommands: CommandSpec[] = [
         throw new ToolError(EXIT.usage, (error as Error).message, { next: ['Pass --dir with the Function App folder.'] });
       }
       const findings = sortFindings(scan.findings);
+      const reviewChecklist = writeReviewChecklist(context.referencesDir, scan);
       return {
         summary: `${counts(findings)} in ${dir}.`,
-        data: { provenance: loaded.provenance, facts: scan.facts },
+        data: { provenance: loaded.provenance, facts: scan.facts, reviewChecklist },
         findings,
         next: nextSteps(findings, 'check project'),
       };

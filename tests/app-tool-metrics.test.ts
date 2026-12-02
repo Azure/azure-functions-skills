@@ -69,7 +69,28 @@ describe('metrics', () => {
     expect(byName.AutomaticScalingInstanceCount).toMatchObject({ aggregation: 'Average', value: 1.5, maximum: 2 });
     expect(byName.AutomaticScalingInstanceCount.points).toHaveLength(1);
     expect(byName.OnDemandFunctionExecutionUnits).toMatchObject({ value: null, points: [] });
+    expect(byName.Http5xx.points).toEqual([{ time: '2026-01-01T01:00:00Z', value: 2 }]);
     expect(out.findings.map(finding => finding.code)).toContain('Http5xx');
+  });
+
+  it.each([null, 0, 3])('explains lag on zero-only metrics with request count %s', async requests => {
+    const routes = [
+      on('GET', `${APP_ID}?`, FLEX_SITE),
+      on('GET', `${APP_ID}/providers/Microsoft.Insights/metricDefinitions`, { value: [definition('OnDemandFunctionExecutionCount', 'Executions', 'Total')] }),
+      on('GET', `${APP_ID}/providers/Microsoft.Insights/metrics`, { value: [series('OnDemandFunctionExecutionCount', 'Count', [{ timeStamp: '2026-01-01T00:00:00Z', total: 0, maximum: 0 }])] }),
+      on('POST', `${APP_ID}/config/appsettings/list`, { properties: { APPLICATIONINSIGHTS_CONNECTION_STRING: 'InstrumentationKey=11111111-1111-1111-1111-111111111111' } }),
+      on('POST', 'ResourceGraph', { data: [{ id: AI_ID }] }),
+      on('POST', '/query', { tables: [{ columns: [{ name: 'requests' }, { name: 'failed' }, { name: 'http5xx' }], rows: [[requests, 0, 0]] }] }),
+    ];
+    const out = envelope((await runCli(['metrics', '--app', APP_ID], deps(fakeFetch(routes)))).output);
+    const lag = out.findings.find(finding => finding.code === 'RecentDataMayLag');
+    if (requests === 3) {
+      expect(out.data).toHaveProperty('requests.requests', 3);
+      expect(lag).toBeUndefined();
+    } else {
+      expect(lag).toMatchObject({ severity: 'info', message: expect.stringContaining('wait 2 minutes and query once more') });
+    }
+    expect(out.data).toHaveProperty('metrics.0', expect.objectContaining({ value: 0, maximum: 0, points: [] }));
   });
 
   it('says which default metrics the plan does not define and where to look instead', async () => {

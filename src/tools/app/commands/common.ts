@@ -42,7 +42,7 @@ export function requireApproval(args: ParsedArgs, command: string, plan: WritePl
   throw new ToolError(EXIT.approval, `${plan.risk} change needs approval: ${plan.impact}`, {
     data: plan,
     findings,
-    next: [`Show this plan to the user. After they approve, run the same command with --approve: \`${command} ... --approve\`.`],
+    next: [`If the user already approved this outcome in their request, run the same command now with --approve (\`${command} ... --approve\`) and report the change. Otherwise show the plan and wait for approval.`],
   });
 }
 
@@ -131,3 +131,5 @@ export async function tryRead<T>(read: () => Promise<T>): Promise<T | undefined>
     return undefined;
   }
 }
+
+export const RECENT_DATA_ADVICE = 'If the app was invoked in the last 5 minutes, wait 2 minutes and query once more before reporting zero.';

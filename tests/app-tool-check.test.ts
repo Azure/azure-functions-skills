@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCli } from '../src/tools/app/cli.js';
 import { normalizeVersion, parseFunctionAppStacks } from '../src/tools/app/lifecycle.js';
@@ -131,6 +131,28 @@ describe('lifecycle command', () => {
 });
 
 describe('check project', () => {
+  it.each([false, true])('writes one matching checklist (with dependencies and IaC: %s)', async includeExtras => {
+    const dir = project({
+      'host.json': HOST,
+      'function_app.py': 'import azure.functions as func\napp = func.FunctionApp()',
+      ...(includeExtras ? { 'requirements.txt': 'azure-functions', 'infra/main.tf': 'terraform {}' } : {}),
+    });
+    const run = () => runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    const result = await run();
+    const data = envelope(result.output).data as { reviewChecklist: { file: string; recipes: string[]; chars: number } };
+    expect(data.reviewChecklist).toBeDefined();
+    const { file, recipes, chars } = data.reviewChecklist;
+    expect(recipes).toEqual([
+      'review/source-only-checks', 'review/ai-semantic-checks', 'review/language-checks/python',
+      ...(includeExtras ? ['review/supply-chain-checks', 'review/iac-azure-resource-checks'] : []),
+    ]);
+    const text = readFileSync(file, 'utf8');
+    expect(text).toContain('## Python');
+    expect(text).not.toMatch(/^## (?:Node\.js|C#|Java|PowerShell|Go)\s*$/m);
+    expect(text.length).toBe(chars);
+    expect(envelope((await run()).output).data).toHaveProperty('reviewChecklist.file', file);
+  });
+
   it('finds Python packaging, configuration, bundle, and secret file problems without leaking values', async () => {
     const dir = project({
       'host.json': JSON.stringify({ version: '2.0', extensionBundle: { id: 'Microsoft.Azure.Functions.ExtensionBundle', version: '[3.*, 4.0.0)' } }),

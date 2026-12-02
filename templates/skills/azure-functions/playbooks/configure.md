@@ -12,8 +12,8 @@ names and values the Learn section gives; do not invent them.
 ## Steps
 
 1. Resolve the target and read current state (`app inspect`, `settings list`, or `slots list`).
-2. Make the change with a tool command when one exists. Run it without `--approve` first; it
-   prints the plan (exit 5). Show the plan, then rerun with `--approve` after the user approves.
+2. Make the change with a tool command when one exists. If the outcome is not already approved,
+   run it without `--approve` to get the plan (exit 5), show the plan, and wait before rerunning.
 
 | Change | Command |
 | --- | --- |
@@ -27,6 +27,8 @@ names and values the Learn section gives; do not invent them.
 
 ## Guardrails
 
+- If the user already approved the outcome, run changes needed to reach it with `--approve`.
+  Do not stop at the plan. List each change in your reply.
 - Collection PUTs replace everything: read, merge, and write the full collection.
 - On Flex Consumption, the tool rejects settings that Flex does not allow; follow its `fix`.
 - Check the reported Key Vault reference status. Verify the selected identity: by default the

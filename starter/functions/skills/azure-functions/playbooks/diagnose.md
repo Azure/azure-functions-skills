@@ -11,6 +11,7 @@ the Learn troubleshooting section it returns. Do not guess causes from memory.
 ## Steps
 
 1. Resolve the target: `app inspect --app <app>`. Read its `findings` first.
+   After approval, fix every setting marked `stale-key` in `data.storageKeys`, not just the first.
 2. `host status --app <app>`: is the host running, and does it report errors? `health --app <app>`
    reports detected resource impact. `Available` does not exclude undetected issues. Check
    Azure Service Health for subscription-relevant incidents. Use `metrics` for changes in 5xx or executions.
