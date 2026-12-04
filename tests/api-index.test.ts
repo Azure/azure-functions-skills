@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
 import { extractOperations, shortSummary } from '../src/build/api-index.js';
+import { loadApiIndex } from '../src/tools/app/api.js';
+import { lookupApiVersion } from '../src/tools/app/commands/rest.js';
 
 describe('extractOperations', () => {
   it('indexes operations, marks LRO and required bodies, and skips slot paths', () => {
@@ -28,5 +31,21 @@ describe('extractOperations', () => {
 
   it('keeps summaries to one short sentence', () => {
     expect(shortSummary({ description: `Description for ${'x'.repeat(200)}.` })).toHaveLength(140);
+  });
+});
+
+describe('bundled api-index', () => {
+  const operations = loadApiIndex(join('templates', 'skills', 'azure-functions', 'references', 'api-index.json')).operations;
+  const rg = '/subscriptions/0000/resourceGroups/rg-demo/providers';
+
+  it.each([
+    ['PUT', `${rg}/Microsoft.Network/virtualNetworks/vnet/subnets/snet-pe`, '2024-05-01'],
+    ['PUT', `${rg}/Microsoft.Network/privateEndpoints/pe-app`, '2024-05-01'],
+    ['PUT', `${rg}/Microsoft.Network/privateEndpoints/pe-app/privateDnsZoneGroups/default`, '2024-05-01'],
+    ['PUT', `${rg}/Microsoft.Network/privateDnsZones/privatelink.azurewebsites.net/virtualNetworkLinks/link`, '2020-06-01'],
+    ['GET', `${rg}/Microsoft.Storage/storageAccounts/stdemo`, '2023-05-01'],
+    ['PATCH', `${rg}/Microsoft.KeyVault/vaults/kv-demo`, '2023-07-01'],
+  ])('pins an api-version for %s %s so common dependency writes need no lookup', (method, path, version) => {
+    expect(lookupApiVersion(operations, method, path)).toBe(version);
   });
 });

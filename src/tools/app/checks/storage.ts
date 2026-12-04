@@ -13,9 +13,24 @@ export interface StorageKeyResult {
   status: 'current' | 'stale-key' | 'account-not-found' | 'unreadable';
 }
 
+export function connectionStorageAccount(value: string): string | undefined {
+  return /(?:^|;)\s*AccountName\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+}
+
+export function validStorageAccount(name: string | undefined): name is string {
+  return name !== undefined && /^[a-z0-9]{3,24}$/.test(name);
+}
+
+export async function resolveStorageIds(client: AzureClient, names: readonly string[]): Promise<Map<string, string>> {
+  const valid = [...new Set(names.filter(validStorageAccount))];
+  if (!valid.length) return new Map();
+  const rows = await queryGraph(client, `resources | where type =~ 'microsoft.storage/storageaccounts' and name in~ (${valid.map(name => `'${name}'`).join(', ')}) | project id, name`);
+  return new Map(rows.map(({ name, id }) => [name.toLowerCase(), id]));
+}
+
 export function parseStorageConnections(settings: Record<string, string>): StorageConnection[] {
   return Object.entries(settings).flatMap(([setting, value]) => {
-    const account = /(?:^|;)\s*AccountName\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+    const account = connectionStorageAccount(value);
     const key = /(?:^|;)\s*AccountKey\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
     return account && key ? [{ setting, account, key }] : [];
   });
@@ -24,16 +39,12 @@ export function parseStorageConnections(settings: Record<string, string>): Stora
 export async function checkStorageKeys(client: AzureClient, connections: readonly StorageConnection[]): Promise<StorageKeyResult[]> {
   const accounts = [...new Set(connections.map(connection => connection.account.toLowerCase()))];
   if (!accounts.length) return [];
-  const valid = accounts.filter(name => /^[a-z0-9]{3,24}$/.test(name));
-  const ids = new Map<string, string>();
+  let ids = new Map<string, string>();
   let graphReadable = true;
-  if (valid.length) {
-    try {
-      const rows = await queryGraph(client, `resources | where type =~ 'microsoft.storage/storageaccounts' and name in (${valid.map(name => `'${name}'`).join(', ')}) | project id, name`);
-      for (const { id, name } of rows) ids.set(name.toLowerCase(), id);
-    } catch {
-      graphReadable = false;
-    }
+  try {
+    ids = await resolveStorageIds(client, accounts);
+  } catch {
+    graphReadable = false;
   }
   const keys = new Map(await Promise.all([...ids].map(async ([name, id]) => {
     try {

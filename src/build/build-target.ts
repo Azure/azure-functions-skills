@@ -273,6 +273,7 @@ function generateCodexConfigToml(servers: McpServer[]): string {
 function generateSkillMd(skill: Skill): string {
   const frontmatter = ['---', `name: ${skill.id}`, `description: "${skill.description}"`];
   if (skill.argumentHint) frontmatter.push(`argument-hint: "${skill.argumentHint}"`);
+  if (skill.disableModelInvocation) frontmatter.push('disable-model-invocation: true');
   frontmatter.push('---', '', skill.content.trimEnd());
   return frontmatter.join('\n');
 }

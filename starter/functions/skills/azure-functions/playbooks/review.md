@@ -36,8 +36,9 @@ work. Errors in a running app go to the diagnose playbook instead.
   most important issue.
 - Then one row per finding, highest severity first: ID or code, severity, title, location
   (`file:line` or the setting/property name), evidence, fix. Report each issue once.
-- Lifecycle findings (`lifecycle.*`): give the deadline and say the upgrade is a migration. Do
-  not change versions, plans, or settings during the review.
+- For a resource-group-wide runtime support question, run `lifecycle --resource-group <rg>`.
+  Report deadlines and upgrade candidates from the tool, never version numbers from memory.
+  Treat upgrades as migrations; do not change versions, plans, or settings during the review.
 - Only report real problems. Never print setting values or secrets; names only.
 - If the user wants a file, write a JSON array of `{id, category, severity, status, title,
   message, file?, line?, recommendation?}` to the path they give.

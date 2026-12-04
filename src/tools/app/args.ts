@@ -8,15 +8,31 @@ export interface ParsedArgs {
   lists: Map<string, string[]>;
 }
 
+const COMMAND_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['settings', 'list'],
+]);
+
+const FLAG_ALIASES: ReadonlyMap<string, { name: string; command?: string }> = new Map([
+  ['group', { name: 'resource-group' }],
+  ['rg', { name: 'resource-group' }],
+  ['path', { name: 'dir', command: 'env check' }],
+]);
+
+const VALUE_ALIASES: ReadonlyMap<string, { commands: ReadonlySet<string>; aliases: ReadonlyMap<string, string> }> = new Map([
+  ['plan', {
+    commands: new Set(['env check', 'docs search']),
+    aliases: new Map([
+      ['flexconsumption', 'flex'], ['flex-consumption', 'flex'], ['flex consumption', 'flex'], ['fc1', 'flex'],
+      ['elasticpremium', 'premium'], ['elastic-premium', 'premium'], ['elastic premium', 'premium'], ['ep1', 'premium'], ['ep2', 'premium'], ['ep3', 'premium'],
+      ['app-service', 'dedicated'], ['dynamic', 'consumption'], ['y1', 'consumption'], ['containerapps', 'container-apps'],
+    ]),
+  }],
+]);
+
 /** Parses `--name value`, `--name=value`, and boolean `--name` flags. */
 export function parseArgs(argv: readonly string[], booleanFlags: ReadonlySet<string> = new Set()): ParsedArgs {
   const positionals: string[] = [];
-  const flags = new Map<string, string | true>();
-  const lists = new Map<string, string[]>();
-  const add = (name: string, value: string): void => {
-    flags.set(name, value);
-    lists.set(name, [...(lists.get(name) ?? []), value]);
-  };
+  const entries: [string, string | true][] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--') {
@@ -31,12 +47,27 @@ export function parseArgs(argv: readonly string[], booleanFlags: ReadonlySet<str
     const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
     if (!name) throw new ToolError(EXIT.usage, `Invalid flag "${arg}".`);
     if (eq !== -1) {
-      add(name, arg.slice(eq + 1));
+      entries.push([name, arg.slice(eq + 1)]);
     } else if (booleanFlags.has(name) || i + 1 >= argv.length || argv[i + 1].startsWith('--')) {
-      flags.set(name, true);
+      entries.push([name, true]);
     } else {
-      add(name, argv[++i]);
+      entries.push([name, argv[++i]]);
     }
+  }
+  const subcommand = positionals.length === 1 ? COMMAND_ALIASES.get(positionals[0]) : undefined;
+  if (subcommand) positionals.push(subcommand);
+  const command = positionals.slice(0, 2).join(' ');
+  const flags = new Map<string, string | true>();
+  const lists = new Map<string, string[]>();
+  for (const [rawName, rawValue] of entries) {
+    const alias = FLAG_ALIASES.get(rawName);
+    const name = alias && (!alias.command || alias.command === command) ? alias.name : rawName;
+    const normalizer = VALUE_ALIASES.get(name);
+    const value = typeof rawValue === 'string' && normalizer?.commands.has(command)
+      ? normalizer.aliases.get(rawValue.toLowerCase()) ?? rawValue
+      : rawValue;
+    flags.set(name, value);
+    if (typeof value === 'string') lists.set(name, [...(lists.get(name) ?? []), value]);
   }
   return { positionals, flags, lists };
 }

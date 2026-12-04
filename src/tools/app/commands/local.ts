@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { boolFlag, intFlag, stringFlag, type ParsedArgs } from '../args.js';
 import type { BackgroundProcess, Environment, LocalDeps, LoopbackResponse } from '../local/exec.js';
 import { withPath } from '../local/exec.js';
+import { usesFunctionsSdk } from '../local/migration-scan.js';
 import { EXIT, ToolError, type Finding } from '../output.js';
 import { detectProject, type Language } from '../project.js';
 import { scrubText } from '../redact.js';
@@ -42,6 +44,7 @@ interface Run {
   deps: LocalDeps;
   context: ToolContext;
   dir: string;
+  workDir: string;
   findings: Finding[];
   azurite?: { stop: () => Promise<void>; release: () => void };
   host?: BackgroundProcess;
@@ -105,6 +108,13 @@ export function ensureStateDir(dir: string): string {
   return state;
 }
 
+export function localWorkDir(dir: string): string {
+  const project = createHash('sha256').update(resolve(dir).toLowerCase()).digest('hex').slice(0, 16);
+  const workDir = join(tmpdir(), 'azure-functions-local', project);
+  mkdirSync(workDir, { recursive: true });
+  return workDir;
+}
+
 function tail(text: string): string {
   return scrubText(text.split(/\r?\n/).slice(-TAIL_LINES).join('\n'));
 }
@@ -147,8 +157,8 @@ async function probeAzurite(deps: LocalDeps, required: Service[]): Promise<{ sta
 }
 
 async function startAzurite(run: Run, required: Service[]): Promise<void> {
-  const { deps, dir } = run;
-  const location = join(ensureStateDir(dir), 'azurite');
+  const { deps, dir, workDir } = run;
+  const location = join(workDir, 'azurite');
   const process = deps.start('azurite', ['--silent', '--skipApiVersionCheck', '--location', location], { cwd: dir });
   if (process) {
     run.azurite = { stop: () => process.stop(), release: () => process.release() };
@@ -215,7 +225,7 @@ async function requireCommand(run: Run, command: string, args: string[], code: s
   }
 }
 
-async function step(run: Run, steps: string[], command: string, args: string[], env?: Environment): Promise<void> {
+async function step(run: Run, steps: string[], command: string, args: string[], env?: Environment): Promise<string> {
   steps.push([command, ...args].join(' '));
   const result = await run.deps.run(command, args, { cwd: run.dir, timeoutMs: INSTALL_TIMEOUT_MS, env });
   if (result.notFound || result.code !== 0) {
@@ -223,11 +233,12 @@ async function step(run: Run, steps: string[], command: string, args: string[], 
       findings: [{ severity: 'error', code: 'InstallFailed', message: result.notFound ? `${command} was not found.` : result.timedOut ? 'The command timed out.' : tail(result.stderr || result.stdout), fix: 'Fix the dependency error, then rerun `local verify`.' }],
     });
   }
+  return result.stdout;
 }
 
 /** Installs dependencies and returns the environment for `func start`. */
 async function install(run: Run, language: Language, skip: boolean, steps: string[]): Promise<{ env: Environment; skipped: boolean }> {
-  const { deps, dir } = run;
+  const { deps, dir, workDir } = run;
   let env: Environment = deps.env;
   if (language === 'go') env = { ...env, FUNCTIONS_CLI_NATIVE_LANGUAGE: 'go' };
   if (language === 'python') {
@@ -237,7 +248,7 @@ async function install(run: Run, language: Language, skip: boolean, steps: strin
   }
   const inputs = language === 'python' ? ['requirements.txt'] : language === 'node' ? ['package.json', 'package-lock.json'] : [];
   if (skip || !inputs.length || !existsSync(join(dir, inputs[0]))) return { env, skipped: true };
-  const marker = join(dir, STATE_DIR, 'local-install.json');
+  const marker = join(workDir, 'local-install.json');
   const hash = hashFiles(dir, inputs);
   const installed = language === 'python' ? existsSync(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync(join(dir, 'node_modules'));
   if (installed && readJson(marker)?.hash === hash) return { env, skipped: true };
@@ -260,7 +271,7 @@ async function install(run: Run, language: Language, skip: boolean, steps: strin
     const scripts = readJson(join(dir, 'package.json'))?.scripts as Record<string, unknown> | undefined;
     if (scripts?.build) await step(run, steps, 'npm', ['run', 'build']);
   }
-  writeFileSync(join(ensureStateDir(dir), 'local-install.json'), `${JSON.stringify({ language, hash }, null, 2)}\n`);
+  writeFileSync(marker, `${JSON.stringify({ language, hash }, null, 2)}\n`);
   return { env, skipped: false };
 }
 
@@ -339,6 +350,34 @@ async function invoke(run: Run, port: number, index: AdminFunction[], requested?
   return result;
 }
 
+/**
+ * Core Tools cannot load extensions for an Azure.Functions.Sdk project from the project folder, and
+ * `dotnet run` hands off to func only on .NET SDK 9+. Build once, then start func in the build output.
+ */
+async function hostDir(run: Run, language: Language, steps: string[], env: Environment, values: Record<string, unknown>): Promise<{ cwd: string; env: Environment }> {
+  const needsBuildOutput = language === 'dotnet' && readdirSync(run.dir)
+    .filter(file => /\.(cs|fs|vb)proj$/i.test(file))
+    .some(file => usesFunctionsSdk(readFileSync(join(run.dir, file), 'utf-8')));
+  if (!needsBuildOutput) return { cwd: run.dir, env };
+  // -getProperty alone only evaluates the project; -t:Build makes the output folder exist.
+  const output = await step(run, steps, 'dotnet', ['build', '--nologo', '-t:Build', '-getProperty:TargetDir']);
+  const target = output.split(/\r?\n/).map(line => line.trim()).filter(Boolean).pop();
+  if (!target || !existsSync(resolve(run.dir, target))) {
+    throw new ToolError(EXIT.failed, 'dotnet build did not produce a build output folder.', {
+      findings: [{ severity: 'error', code: 'BuildOutputMissing', message: `Expected the build output at ${target ?? '(no TargetDir reported)'}.`, fix: 'Run `dotnet build` in the project folder, fix any errors, then rerun local verify.' }],
+    });
+  }
+  const cwd = resolve(run.dir, target);
+  if (existsSync(join(cwd, 'local.settings.json')) || !existsSync(join(run.dir, 'local.settings.json'))) return { cwd, env };
+  run.findings.push({
+    severity: 'info', code: 'TargetLocalSettingsMissing',
+    message: `local.settings.json is missing from ${cwd}, where func starts. Its Values were passed to func as environment variables.`,
+    fix: 'To run func yourself, add <None Update="local.settings.json" CopyToOutputDirectory="PreserveNewest" /> to the project file.',
+  });
+  const settingsEnv = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]));
+  return { cwd, env: { ...settingsEnv, ...env } };
+}
+
 async function verify(args: ParsedArgs, context: ToolContext) {
   const root = resolve(stringFlag(args, 'dir') ?? '.');
   const dir = findFunctionDir(root);
@@ -356,12 +395,14 @@ async function verify(args: ParsedArgs, context: ToolContext) {
     });
   }
   const deps = context.local;
-  const run: Run = { deps, context, dir, findings: [] };
+  const workDir = localWorkDir(dir);
+  const run: Run = { deps, context, dir, workDir, findings: [] };
   const timeout = intFlag(args, 'timeout', 120, 900);
   const settings = ensureSettings(dir, language);
   const triggers = scanTriggers(dir);
   const data = {
     functionDir: dir,
+    workDir,
     language,
     settings: { created: settings.created },
     triggers,
@@ -384,7 +425,8 @@ async function verify(args: ParsedArgs, context: ToolContext) {
     data.install.skipped = installed.skipped;
     const requestedPort = stringFlag(args, 'port');
     const port = requestedPort ? intFlag(args, 'port', 7071, 65535) : (await deps.portInUse(7071)) ? await deps.freePort() : 7071;
-    run.host = deps.start('func', ['start', '--port', String(port)], { cwd: dir, env: installed.env }) ?? undefined;
+    const host = await hostDir(run, language, data.install.steps, installed.env, settings.values);
+    run.host = deps.start('func', ['start', '--port', String(port)], host) ?? undefined;
     if (!run.host) throw new ToolError(EXIT.precheck, 'func is not on PATH.', { findings: [{ severity: 'error', code: 'CoreToolsMissing', message: 'func was not found.', fix: 'Install Azure Functions Core Tools 4.x.' }] });
     const state = await waitForHost(run, port, timeout);
     data.host = { port, state };
@@ -441,6 +483,7 @@ export const localCommands: CommandSpec[] = [
       'Finds host.json in --dir, an azure.yaml service, or one child folder. Creates local.settings.json when it is missing.',
       'Python uses .venv (uv when available); Node runs npm install and npm run build. Reinstalls only when requirements change.',
       'Storage-backed triggers need Azurite: --start-azurite starts it (azurite or docker) and stops it afterward unless --keep-azurite.',
+      'The install marker and local Azurite files are kept outside the project in data.workDir.',
       'Java and custom handlers exit 3. Output: functions, invocation {status, body}, and hostOutput on failure (secrets redacted).',
     ],
     handler: verify,

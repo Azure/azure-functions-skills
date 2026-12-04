@@ -38,6 +38,7 @@ export function loadSkills(skillsDir: string): Skill[] {
       title: frontmatter.title || toTitle(frontmatter.name || dir),
       description: frontmatter.description || '',
       argumentHint: frontmatter['argument-hint'] || null,
+      disableModelInvocation: frontmatter['disable-model-invocation'] === 'true',
       category: frontmatter.category || 'development',
       content,
       referencesDir,

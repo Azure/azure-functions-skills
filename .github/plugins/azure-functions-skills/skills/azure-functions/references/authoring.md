@@ -116,7 +116,9 @@ Always-ready instances are billed continuously; state that cost impact before ap
 3. `PATCH {site}?{av}` with `{"identity": { ... }}`. Removing an identity is R2.
 
 Role assignments for that identity are a separate Azure RBAC change. Describe the exact role,
-scope, and principal, and get separate approval before you create one with
+scope, and principal. If the user already approved an outcome that needs them, such as an
+identity-based `AzureWebJobsStorage`, list them in that plan and create them without asking
+again. Otherwise get separate approval before you create one with
 `PUT {scope}/providers/Microsoft.Authorization/roleAssignments/{new GUID}?api-version=2022-04-01`
 and body `{"properties":{"roleDefinitionId":"<full role definition id>","principalId":"<principal id>","principalType":"ServicePrincipal"}}`.
 

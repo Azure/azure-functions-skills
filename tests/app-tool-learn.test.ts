@@ -24,7 +24,7 @@ const INDEX: LearnIndex = {
       date: '01/02/2026',
       sections: [
         { id: 'flex-consumption-plan-hosting', title: 'Flex Consumption plan hosting', text: 'Flex Consumption is a Linux-based serverless hosting plan.' },
-        { id: 'virtual-network-integration', title: 'Virtual network integration', text: 'Flex Consumption supports virtual network integration with a subnet delegated to Microsoft.App/environments. The subnet must be /27 or larger.' },
+        { id: 'virtual-network-integration', aliases: ['old-vnet-id'], title: 'Virtual network integration', text: 'Flex Consumption supports virtual network integration with a subnet delegated to Microsoft.App/environments. The subnet must be /27 or larger.' },
       ],
     },
     {
@@ -130,6 +130,14 @@ describe('docs get for Learn IDs', () => {
       content: expect.stringContaining('/27'),
       source: { license: 'CC-BY-4.0', commit: 'abc123' },
     });
+  });
+
+  it('returns the canonical ID, URL, and content when asked for a legacy ID', async () => {
+    const options = workspace();
+    const legacy = await runCli(['docs', 'get', 'learn:flex-consumption-plan#old-vnet-id'], deps(fakeFetch([]), options));
+    const canonical = await runCli(['docs', 'get', 'learn:flex-consumption-plan#virtual-network-integration'], deps(fakeFetch([]), options));
+    expect(legacy.exitCode).toBe(EXIT.ok);
+    expect(envelope(legacy.output).data).toEqual(envelope(canonical.output).data);
   });
 
   it('returns an article outline with section IDs when the article is requested', async () => {

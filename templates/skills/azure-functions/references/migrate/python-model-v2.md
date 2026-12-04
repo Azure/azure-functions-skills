@@ -2,8 +2,8 @@
 
 Use this reference to change from configuration-based functions to decorator-based functions.
 
-- Start with the [Python v2 programming model reference](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python?pivots=python-mode-decorators#programming-model). Select the v1 model on the same page only if you need to compare the source model.
-- For a binding used by the app, select its Python example from [supported bindings](https://learn.microsoft.com/en-us/azure/azure-functions/functions-triggers-bindings#supported-bindings).
+- Start with the Python v2 programming model reference (`docs get learn:functions-reference-python#programming-model`). Select the v1 model on the same page only if you need to compare the source model.
+- For a binding used by the app, select its Python example from supported bindings (`docs get learn:functions-triggers-bindings#supported-bindings`).
 
 These sources describe the models. They are not a dedicated migration guide. Preserve function names, routes, authorization, and binding settings when moving the definitions into code.
 
@@ -21,7 +21,7 @@ These sources describe the models. They are not a dedicated migration guide. Pre
    If the app has Durable orchestrator, activity, entity, or client functions, use
    `app = df.DFApp()` from `azure.durable_functions` instead. Only `DFApp` and
    Durable SDK blueprints expose the Durable decorators. The
-   [Durable bindings reference](https://learn.microsoft.com/azure/durable-task/durable-functions/durable-functions-bindings?pivots=programming-language-python)
+   Durable bindings reference (`docs get learn:durable-task/durable-functions/durable-functions-bindings`)
    requires `azure-functions-durable` 1.2.2 or later. Replace the v1
    `main = df.Orchestrator.create(...)` and `df.Entity.create(...)` wrappers with
    decorated functions. Keep orchestrators non-`async`. This is a model change,

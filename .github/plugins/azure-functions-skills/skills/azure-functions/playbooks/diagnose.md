@@ -12,6 +12,10 @@ the Learn troubleshooting section it returns. Do not guess causes from memory.
 
 1. Resolve the target: `app inspect --app <app>`. Read its `findings` first.
    After approval, fix every setting marked `stale-key` in `data.storageKeys`, not just the first.
+   When storage uses an account key (`stale-key` or a `StorageKeyAuth` finding), also propose an
+   identity-based connection as an R1 follow-up (`AzureWebJobsStorage__accountName` plus role
+   assignments, `docs get authoring/managed-identity-r1`). A key rotation cannot break it. Do
+   not apply it unasked.
 2. `host status --app <app>`: is the host running, and does it report errors? `health --app <app>`
    reports detected resource impact. `Available` does not exclude undetected issues. Check
    Azure Service Health for subscription-relevant incidents. Use `metrics` for changes in 5xx or executions.

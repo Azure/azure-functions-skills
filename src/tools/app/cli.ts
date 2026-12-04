@@ -11,6 +11,7 @@ import { infraCommands } from './commands/infra.js';
 import { invokeCommands } from './commands/invoke.js';
 import { localCommands } from './commands/local.js';
 import { logStreamCommands } from './commands/logstream.js';
+import { migrateCommands } from './commands/migrate.js';
 import { networkCommands } from './commands/network.js';
 import { opsCommands } from './commands/ops.js';
 import { readCommands } from './commands/read.js';
@@ -23,7 +24,7 @@ import { createLocalDeps, type LocalDeps } from './local/exec.js';
 import { EXIT, ToolError, errorEnvelope, successEnvelope, type CommandResult, type Envelope, type ExitCode } from './output.js';
 import { scrubText } from './redact.js';
 
-export const COMMANDS: readonly CommandSpec[] = [...envCommands, ...templatesCommands, ...localCommands, ...infraCommands, ...deployCommands, ...docsCommands, ...readCommands, ...checkCommands, ...monitorCommands, ...logStreamCommands, ...invokeCommands, ...settingsCommands, ...opsCommands, ...deleteCommands, ...slotsCommands, ...networkCommands, ...restCommands];
+export const COMMANDS: readonly CommandSpec[] = [...envCommands, ...templatesCommands, ...localCommands, ...infraCommands, ...deployCommands, ...docsCommands, ...readCommands, ...checkCommands, ...migrateCommands, ...monitorCommands, ...logStreamCommands, ...invokeCommands, ...settingsCommands, ...opsCommands, ...deleteCommands, ...slotsCommands, ...networkCommands, ...restCommands];
 
 export interface CliDeps extends AzureClientDeps {
   referencesDir: string;
@@ -66,13 +67,15 @@ function findCommand(positionals: readonly string[]): { spec: CommandSpec; rest:
   return undefined;
 }
 
-const GLOBAL_FLAGS = ['lean', 'help'];
-const APP_FLAGS = ['slot', 'resource-group', 'subscription'];
+const GLOBAL_FLAGS = { lean: '[--lean]', help: '[--help]' };
+const APP_FLAGS = { slot: '[--slot <name>]', 'resource-group': '[--resource-group <name>]', subscription: '[--subscription <id>]' };
 
-/** Flags a command accepts: those in its usage, plus --lean/--help, plus target flags for --app commands. */
-function allowedFlags(spec: CommandSpec): Set<string> {
-  const named = [...spec.usage.matchAll(/--([a-z][a-z0-9-]*)/g)].map(match => match[1]);
-  return new Set([...GLOBAL_FLAGS, ...named, ...(named.includes('app') ? APP_FLAGS : [])]);
+function namedFlags(spec: CommandSpec): string[] {
+  return [...spec.usage.matchAll(/--([a-z][a-z0-9-]*)/g)].map(match => match[1]);
+}
+
+function commonFlags(named: readonly string[]): Readonly<Record<string, string>> {
+  return named.includes('app') ? { ...GLOBAL_FLAGS, ...APP_FLAGS } : GLOBAL_FLAGS;
 }
 
 function distance(a: string, b: string): number {
@@ -90,7 +93,8 @@ function distance(a: string, b: string): number {
 }
 
 function checkFlags(spec: CommandSpec, flags: ReadonlyMap<string, unknown>): void {
-  const allowed = allowedFlags(spec);
+  const named = namedFlags(spec);
+  const allowed = new Set([...Object.keys(commonFlags(named)), ...named]);
   const unknown = [...flags.keys()].filter(name => !allowed.has(name));
   if (!unknown.length) return;
   const hints = unknown.map(name => {
@@ -117,7 +121,13 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<Cl
     }
     commandName = match.spec.name;
     if (args.flags.get('help') === true) {
-      return { exitCode: EXIT.ok, output: successEnvelope(commandName, { summary: match.spec.description, data: { usage: match.spec.usage, details: match.spec.details } }) };
+      return {
+        exitCode: EXIT.ok,
+        output: successEnvelope(commandName, {
+          summary: match.spec.description,
+          data: { usage: match.spec.usage, details: match.spec.details, commonFlags: Object.values(commonFlags(namedFlags(match.spec))).join(' ') },
+        }),
+      };
     }
     checkFlags(match.spec, args.flags);
     const context = { client: new AzureClient(deps), run: deps.run ?? runCommand, platform: deps.platform ?? process.platform, local: deps.local ?? createLocalDeps(), referencesDir: deps.referencesDir, assetsDir: deps.assetsDir, now: deps.now, sleep: deps.sleep, fetch: deps.fetch, readInput: deps.readInput };

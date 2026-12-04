@@ -37,8 +37,8 @@ plan; refresh on a conflict, changed target, or missing detail.
 
 | Source | Consult for |
 | --- | --- |
-| [Go developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-go) | Programming model, prerequisites, hosting, limitations |
-| [Custom handlers](https://learn.microsoft.com/azure/azure-functions/functions-custom-handlers) | Invocation envelopes, HTTP forwarding, configuration, support |
+| Go developer reference (`docs get learn:functions-reference-go`) | Programming model, prerequisites, hosting, limitations |
+| Custom handlers (`docs get learn:functions-custom-handlers`) | Invocation envelopes, HTTP forwarding, configuration, support |
 | [Go worker documentation](https://azure.github.io/azure-functions-golang-worker/) | Worker concepts and guides; load the relevant page rather than the whole site |
 | [Triggers and bindings](https://azure.github.io/azure-functions-golang-worker/concepts/triggers-and-bindings/) | Handler types and supported binding model |
 | [Registration APIs](https://github.com/Azure/azure-functions-golang-worker/blob/v1.0.0/sdk/app.go) and [options](https://github.com/Azure/azure-functions-golang-worker/blob/v1.0.0/sdk/options.go) | Dated v1.0.0 API evidence; use the selected release's source when different |

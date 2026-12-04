@@ -6,7 +6,7 @@ import { runCli } from '../src/tools/app/cli.js';
 import { findFreePrefix } from '../src/tools/app/commands/network.js';
 import { EXIT } from '../src/tools/app/output.js';
 import { createTempDir, removeDir } from './helpers/fs.js';
-import { APP_ID, SUB, deps, envelope, fakeFetch, on, sequence, type Call } from './helpers/fake-azure.js';
+import { APP_ID, SUB, deps, envelope, fakeFetch, on, response, sequence, type Call } from './helpers/fake-azure.js';
 
 const TEMP_DIRS: string[] = [];
 afterEach(() => {
@@ -225,6 +225,90 @@ describe('rest', () => {
   });
 });
 
+describe('rest batch', () => {
+  const PE_ID = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Network/privateEndpoints/pe-func`;
+  const steps = JSON.stringify([
+    { method: 'PUT', path: SUBNET_ID, apiVersion: '2024-05-01', body: { properties: { addressPrefix: '10.0.2.0/27' } } },
+    { method: 'PUT', path: PE_ID, apiVersion: '2024-05-01', body: { location: 'japaneast' } },
+    { method: 'PATCH', path: APP_ID, apiVersion: '2024-11-01', body: { properties: { publicNetworkAccess: 'Disabled' } } },
+  ]);
+
+  it('shows one plan for every write and sends nothing without approval', async () => {
+    const calls: Call[] = [];
+    const result = await runCli(['rest', 'batch', '--file', 'steps.json'], deps(fakeFetch([], calls), { readInput: async () => steps }));
+    expect(result.exitCode).toBe(EXIT.approval);
+    expect(calls).toHaveLength(0);
+    const plan = envelope(result.output).data as { steps: { method: string; url: string }[] };
+    expect(plan.steps.map(step => step.method)).toEqual(['PUT', 'PUT', 'PATCH']);
+  });
+
+  it('runs the approved steps in order, waiting for each long-running write', async () => {
+    const calls: Call[] = [];
+    const fetch = fakeFetch([
+      on('PUT', '/subnets/snet-func', {}, 201, { 'azure-asyncoperation': 'https://management.azure.com/op/s?api-version=2024-05-01' }),
+      on('GET', '/op/s', { status: 'Succeeded' }),
+      on('PUT', '/privateEndpoints/pe-func', { properties: { provisioningState: 'Succeeded' } }),
+      on('PATCH', '/sites/func-demo', { properties: { publicNetworkAccess: 'Disabled' } }),
+    ], calls);
+    const result = await runCli(['rest', 'batch', '--file', '-', '--approve'], deps(fetch, { readInput: async () => steps }));
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(calls.map(call => `${call.method} ${call.url.split('?')[0].split('/').pop()}`)).toEqual(['PUT snet-func', 'GET s', 'PUT pe-func', 'PATCH func-demo']);
+    expect(calls[0].url).toContain('api-version=2024-05-01');
+    expect(envelope(result.output).summary).toContain('3 of 3 steps succeeded');
+  });
+
+  it('stops at the first failed step and lists what ran and what did not', async () => {
+    const calls: Call[] = [];
+    const fetch = fakeFetch([
+      on('PUT', '/subnets/snet-func', {}),
+      on('PUT', '/privateEndpoints/pe-func', { error: { code: 'InvalidSubnet', message: 'subnet has delegation' } }, 400),
+    ], calls);
+    const result = await runCli(['rest', 'batch', '--file', '-', '--approve'], deps(fetch, { readInput: async () => steps }));
+    expect(result.exitCode).toBe(EXIT.azure);
+    expect(calls.map(call => call.method)).toEqual(['PUT', 'PUT']);
+    const out = envelope(result.output);
+    expect(out.summary).toContain('step 2 of 3');
+    expect(out.data).toMatchObject({ completed: [{ method: 'PUT' }], failed: { method: 'PUT', error: expect.stringContaining('InvalidSubnet') }, notRun: [{ method: 'PATCH' }] });
+  });
+
+  it('reports a still-running write as pending, not completed, and stops there', async () => {
+    const calls: Call[] = [];
+    const fetch = fakeFetch([
+      on('PUT', '/subnets/snet-func', {}, 201, { 'azure-asyncoperation': 'https://management.azure.com/op/s?api-version=2024-05-01' }),
+      on('GET', '/op/s', { status: 'InProgress' }),
+    ], calls);
+    const result = await runCli(['rest', 'batch', '--file', '-', '--approve', '--wait', '1'], deps(fetch, { readInput: async () => steps }));
+    expect(calls.filter(call => call.method !== 'GET')).toHaveLength(1);
+    const out = envelope(result.output);
+    expect(out.data).toMatchObject({ completed: [], pending: { method: 'PUT' }, notRun: [{ method: 'PUT' }, { method: 'PATCH' }] });
+    expect(out.next.join(' ')).toContain('Succeeded');
+  });
+
+  it('does not tell the caller to resend a step whose outcome is unknown', async () => {
+    const calls: Call[] = [];
+    const fetch = async (url: string, init: { method: string; body?: string | Uint8Array }) => {
+      calls.push({ method: init.method, url });
+      if (url.includes('/privateEndpoints/')) throw new Error('socket hang up');
+      return response(200, {});
+    };
+    const result = await runCli(['rest', 'batch', '--file', '-', '--approve'], deps(fetch, { readInput: async () => steps }));
+    expect(result.exitCode).toBe(EXIT.azure);
+    expect(calls.filter(call => call.url.includes('/privateEndpoints/'))).toHaveLength(1);
+    const out = envelope(result.output);
+    expect(out.findings.map(finding => finding.code)).toContain('OutcomeUnknown');
+    expect(out.data).toMatchObject({ completed: [{ method: 'PUT' }], unknown: { method: 'PUT' }, notRun: [{ method: 'PATCH' }] });
+    expect(out.next.join(' ')).not.toContain('rerun a batch with only the failed');
+  });
+
+  it('rejects a file that is not a list of steps before calling Azure', async () => {
+    const calls: Call[] = [];
+    const result = await runCli(['rest', 'batch', '--file', '-'], deps(fakeFetch([], calls), { readInput: async () => '[{"method":"PUT"}]' }));
+    expect(result.exitCode).toBe(EXIT.usage);
+    expect(envelope(result.output).summary).toContain('step 1');
+    expect(calls).toHaveLength(0);
+  });
+});
+
 describe('restart', () => {
   const status = (instanceId: string, processUptime: number) => ({ status: 200, body: { state: 'Running', instanceId, processUptime, version: '4.1' } });
 
@@ -299,18 +383,23 @@ describe('vnet', () => {
     expect(findFreePrefix(['10.0.0.0/27'], ['10.0.0.0/27'], 27)).toBeUndefined();
   });
 
+  it('ignores IPv6 prefixes when picking an IPv4 block', () => {
+    expect(findFreePrefix(['10.0.0.0/16', 'ace:cab:deca::/48'], ['ace:cab:deca::/64', '10.0.0.0/24'], 24)).toBe('10.0.1.0/24');
+  });
+
   const subnet = (prefix: string, delegation?: string) => ({ id: SUBNET_ID, name: 'snet-func', properties: { addressPrefix: prefix, delegations: delegation ? [{ properties: { serviceName: delegation } }] : [] } });
   const baseRoutes = (subnetBody: unknown, registration = 'Registered') => [
     on('GET', '/providers/Microsoft.App?', { registrationState: registration }),
     on('GET', '/subnets/snet-func', subnetBody),
     on('GET', '/virtualNetworks/vnet-demo?', { id: VNET_ID, location: 'japaneast', properties: { addressSpace: { addressPrefixes: ['10.0.0.0/16'] }, subnets: [subnetBody] } }),
+    on('POST', '/config/appsettings/list', { properties: {} }),
   ];
 
   it('plans an integration with an existing subnet and applies it after approval', async () => {
     const planCalls: Call[] = [];
     const plan = await runCli(['vnet', 'integrate', '--app', APP_ID, '--subnet', SUBNET_ID], deps(fakeFetch([on('GET', '/sites/func-demo?', FLEX_SITE), ...baseRoutes(subnet('10.0.1.0/27', 'Microsoft.App/environments'))], planCalls)));
     expect(plan.exitCode).toBe(EXIT.approval);
-    expect(planCalls.some(call => call.method !== 'GET' && !call.url.includes('ResourceGraph'))).toBe(false);
+    expect(planCalls.some(call => call.method !== 'GET' && !call.url.includes('ResourceGraph') && !call.url.includes('/config/appsettings/list'))).toBe(false);
 
     const calls: Call[] = [];
     const integrated = { ...FLEX_SITE, properties: { ...FLEX_SITE.properties, virtualNetworkSubnetId: SUBNET_ID } };
@@ -340,6 +429,7 @@ describe('vnet', () => {
       on('GET', '/sites/func-demo?', FLEX_SITE),
       on('GET', '/providers/Microsoft.App?', { registrationState: 'Registered' }),
       on('POST', 'ResourceGraph', { data: [{ id: VNET_ID, prefixes: ['10.0.0.0/16'] }, { id: `${VNET_ID}2`, prefixes: ['10.1.0.0/16', '10.2.0.0/15'] }] }),
+      on('POST', '/config/appsettings/list', { properties: {} }),
     ]);
     const result = await runCli(['vnet', 'integrate', '--app', APP_ID, '--create-vnet'], deps(fetch));
     expect(result.exitCode).toBe(EXIT.approval);
@@ -361,6 +451,63 @@ describe('vnet', () => {
     expect(result.exitCode).toBe(EXIT.ok);
     expect(envelope(result.output).data).toMatchObject({ verified: true, hostState: 'Error' });
     expect(envelope(result.output).findings.map(item => item.code)).toContain('HostNotVerified');
+  });
+
+  it.each([
+    { path: 'without a storage subnet rule', allowed: false, subnetRule: false, privateEndpoint: false, deployment: false },
+    { path: 'with a storage subnet rule', allowed: true, subnetRule: true, privateEndpoint: false, deployment: false },
+    { path: 'with an approved private endpoint', allowed: true, subnetRule: false, privateEndpoint: true, deployment: false },
+    { path: 'with public access disabled on deployment storage', allowed: false, subnetRule: false, privateEndpoint: false, deployment: true },
+  ])('checks the storage firewall before approval and integrates $path', async ({ allowed, subnetRule, privateEndpoint, deployment }) => {
+    const account = deployment ? 'deploymentstorage' : 'hoststorage';
+    const storageId = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Storage/storageAccounts/${account}`;
+    const site = deployment ? { ...FLEX_SITE, properties: { ...FLEX_SITE.properties, functionAppConfig: {
+      ...FLEX_SITE.properties.functionAppConfig, deployment: { storage: { value: `https://${account}.blob.core.windows.net/code` } },
+    } } } : FLEX_SITE;
+    const routes = [
+      on('POST', '/config/appsettings/list', { properties: deployment ? {} : { AzureWebJobsStorage__accountName: account } }),
+      on('POST', 'ResourceGraph', { data: [{ id: storageId, name: account }] }),
+      on('GET', `${storageId}?`, {
+        properties: {
+          publicNetworkAccess: deployment ? 'Disabled' : 'Enabled',
+          networkAcls: { defaultAction: deployment ? 'Allow' : 'Deny', virtualNetworkRules: subnetRule ? [{ id: SUBNET_ID.toUpperCase(), state: 'Succeeded' }] : [] },
+          privateEndpointConnections: privateEndpoint ? [{ properties: { privateLinkServiceConnectionState: { status: 'Approved' } } }] : [],
+        },
+      }),
+      ...baseRoutes(subnet('10.0.1.0/27', 'Microsoft.App/environments')),
+    ];
+    const argv = ['vnet', 'integrate', '--app', APP_ID, '--subnet', SUBNET_ID];
+    const plan = await runCli(argv, deps(fakeFetch([on('GET', '/sites/func-demo?', site), ...routes])));
+    expect(plan.exitCode).toBe(EXIT.approval);
+    const warning = expect.objectContaining({ code: 'StorageBlocksSubnet', severity: 'warning', message: expect.stringContaining(account), fix: expect.stringContaining('Microsoft.Storage') });
+    const planFindings = envelope(plan.output).findings;
+    if (allowed) expect(planFindings.map(item => item.code)).not.toContain('StorageBlocksSubnet');
+    else expect(planFindings).toContainEqual(warning);
+
+    const calls: Call[] = [];
+    const sleeps: number[] = [];
+    const integrated = { ...site, properties: { ...site.properties, virtualNetworkSubnetId: SUBNET_ID } };
+    const fetch = fakeFetch([
+      sequence('GET', '/sites/func-demo?', [{ status: 200, body: site }, { status: 200, body: integrated }]),
+      on('PATCH', '/sites/func-demo?', integrated),
+      on('GET', '/host/status', { state: 'Running' }),
+      ...routes,
+    ], calls);
+    const result = await runCli([...argv, '--approve'], deps(fetch, { sleep: async ms => { sleeps.push(ms); } }));
+    expect(result.exitCode).toBe(EXIT.ok);
+    const body = envelope(result.output);
+    expect(body.data).toMatchObject({ verified: true, hostState: allowed ? 'Running' : undefined });
+    expect(calls.filter(call => call.url.includes(storageId)).map(call => call.method)).toEqual(['GET']);
+    expect(calls.filter(call => call.url.includes('/host/status'))).toHaveLength(allowed ? 1 : 0);
+    expect(sleeps).toHaveLength(allowed ? 1 : 0);
+    if (allowed) {
+      expect(body.findings.map(item => item.code)).not.toContain('StorageBlocksSubnet');
+      expect(body.data).not.toHaveProperty('hostWaitSkipped');
+    } else {
+      expect(body.findings).toContainEqual(warning);
+      expect(body.data).toHaveProperty('hostWaitSkipped', 'storage-firewall');
+      expect(body.next).toContainEqual(expect.stringContaining('network inspect'));
+    }
   });
 
   it('removes the integration and verifies it', async () => {

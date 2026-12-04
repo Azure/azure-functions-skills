@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCli } from '../src/tools/app/cli.js';
-import { normalizeVersion, parseFunctionAppStacks } from '../src/tools/app/lifecycle.js';
+import { normalizeVersion, parseFunctionAppStacks, recommendTarget } from '../src/tools/app/lifecycle.js';
 import { createTempDir, removeDir } from './helpers/fs.js';
-import { APP_ID, deps, envelope, fakeFetch, on, sequence, type Route } from './helpers/fake-azure.js';
+import { APP_ID, SUB, deps, envelope, fakeFetch, on, sequence, type Call, type Route } from './helpers/fake-azure.js';
 
 const REFERENCES = join(process.cwd(), 'templates', 'skills', 'azure-functions', 'references');
 const TEMP_DIRS: string[] = [];
@@ -51,6 +51,15 @@ const STACKS = {
         majorVersions: [{
           minorVersions: [
             { value: '3.15', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.15', endOfLifeDate: '2031-10-31T00:00:00Z', isPreview: true } } },
+            { value: '3.14', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.14', isDefault: true, endOfLifeDate: null, Sku: [{ skuCode: 'FC1' }] } } },
+            { value: '3.16', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.16', Sku: [{ skuCode: 'Dedicated' }] } } },
+            { value: '3.17', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.17', isHidden: true, Sku: [{ skuCode: 'FC1' }] } } },
+            { value: '3.18', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.18', isDeprecated: true, Sku: [{ skuCode: 'FC1' }] } } },
+            { value: '3.19', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.19', isPreview: true, Sku: [{ skuCode: 'FC1' }] } } },
+            { value: '3.21', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.21', isDefault: true, endOfLifeDate: '2026-06-30', Sku: [{ skuCode: 'FC1' }] } } },
+            { value: '3.20', stackSettings: { windowsRuntimeSettings: { runtimeVersion: '3.20', Sku: [{ skuCode: 'Dedicated' }] } } },
+            { value: '3.13', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.13', Sku: [{ skuCode: 'Y1' }] } } },
+            { value: '3.12', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.12', isDefault: true, Sku: [{ skuCode: 'Y1' }] } } },
             { value: '3.11', stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Python|3.11', endOfLifeDate: '2027-10-31T00:00:00Z' } } },
           ],
         }],
@@ -85,14 +94,84 @@ describe('lifecycle data', () => {
     expect(normalizeVersion('powershell', '~7')).toBe('7');
   });
 
-  it('keeps the earliest end date across operating systems and marks previews', () => {
+  it('keeps OS-specific dates and metadata and retains entries without dates', () => {
     const versions = parseFunctionAppStacks(STACKS);
-    expect(versions.node).toEqual([{ version: '20', end: '2026-03-01' }]);
-    expect(versions.python).toEqual([{ version: '3.15', end: '2031-10-31', preview: true }, { version: '3.11', end: '2027-10-31' }]);
+    expect(versions.node).toMatchObject([
+      { version: '20', end: '2026-04-30', os: ['linux'] },
+      { version: '20', end: '2026-03-01', os: ['windows'] },
+    ]);
+    expect(versions.python).toEqual(expect.arrayContaining([
+      expect.objectContaining({ version: '3.15', preview: true }),
+      expect.objectContaining({ version: '3.14', end: null, default: true, plans: { linux: ['FC1'] } }),
+    ]));
+  });
+
+  it('recommends only supported upgrades for the exact OS and plan', () => {
+    const entries = parseFunctionAppStacks(STACKS, '2026-01-02').python ?? [];
+    expect(recommendTarget('python', '3.10', { os: 'linux', plan: 'flex-consumption' }, entries)).toMatchObject({
+      candidates: [{ version: '3.14', reason: 'azure-default' }],
+    });
+    expect(recommendTarget('python', '3.10', { os: 'linux', plan: 'linux-consumption' }, entries)).toMatchObject({
+      candidates: [{ version: '3.12', reason: 'azure-default' }, { version: '3.13', reason: 'newest-supported' }],
+    });
+    expect(recommendTarget('python', '3.10', { os: 'linux' }, entries)).toMatchObject({ compatibility: 'unknown', candidates: [] });
+  });
+
+  it('recognizes upgrades from .NET Core versions to modern .NET', () => {
+    expect(recommendTarget('dotnet', 'netcoreapp3.1', { os: 'windows', plan: 'premium' }, [
+      { version: 'net10.0', end: null, status: 'supported', os: ['windows'], plans: { windows: ['ElasticPremium'] } },
+    ])).toMatchObject({ candidates: [{ version: 'net10.0', reason: 'newest-supported' }] });
   });
 });
 
 describe('lifecycle command', () => {
+  it('reads config only for unknown non-Flex runtimes in resource-group inventory', async () => {
+    const calls: Call[] = [];
+    const sitesPath = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Web/sites`;
+    const configPath = `${sitesPath}/config-only/config/web`;
+    const routes = [
+      on('GET', '/providers/Microsoft.Web/functionAppStacks', STACKS),
+      on('GET', `${sitesPath}?`, { value: [
+        { id: `${sitesPath}/flex`, name: 'flex', kind: 'functionapp,linux', properties: { sku: 'FlexConsumption', functionAppConfig: { runtime: { name: 'python', version: '3.9' } } } },
+        { id: `${sitesPath}/legacy`, name: 'legacy', kind: 'functionapp', properties: { sku: 'Dynamic', siteConfig: { windowsFxVersion: 'Node|20' } } },
+        { id: `${sitesPath}/config-only`, name: 'config-only', kind: 'functionapp', properties: { sku: 'Dynamic', siteConfig: {} } },
+        { name: 'unidentified', kind: 'functionapp', properties: {} },
+        { id: `${sitesPath}/not-a-function`, name: 'not-a-function', kind: 'app', properties: {} },
+      ] }),
+      on('GET', configPath, { properties: { windowsFxVersion: 'Node|18' } }),
+    ];
+    const result = await runCli(['lifecycle', '--resource-group', 'rg-demo'], deps(fakeFetch(routes, calls), {
+      referencesDir: REFERENCES,
+      run: async (command, args) => {
+        expect([command, ...args]).toEqual(['az', 'account', 'show', '--query', 'id', '--output', 'tsv']);
+        return { ok: true, stdout: SUB, stderr: '' };
+      },
+    }));
+    expect(result.exitCode).toBe(0);
+    expect(envelope(result.output).data).toMatchObject({ apps: [
+      { name: 'flex', language: 'python', version: '3.9', plan: 'flex-consumption', os: 'linux', status: 'unsupported', candidates: [{ version: '3.14', reason: 'azure-default' }] },
+      { name: 'legacy', language: 'node', version: '20', plan: 'windows-consumption', os: 'windows', status: 'eol-scheduled', end: '2026-03-01', candidates: [] },
+      { name: 'config-only', language: 'node', version: '18', status: 'unsupported', end: '2025-04-30' },
+      { name: 'unidentified', language: null, version: null, plan: null, os: 'windows', status: 'unknown', end: null, candidates: [] },
+    ] });
+    expect(calls.filter(call => call.url.includes('management.azure.com')).map(call => new URL(call.url).pathname).sort()).toEqual([
+      '/providers/Microsoft.Web/functionAppStacks', sitesPath, configPath,
+    ]);
+  });
+
+  it('caps resource-group config reads and leaves unavailable runtimes unknown', async () => {
+    const calls: Call[] = [];
+    const path = `/subscriptions/${SUB}/resourceGroups/rg-demo/providers/Microsoft.Web/sites`;
+    const sites = Array.from({ length: 22 }, (_, i) => ({
+      id: `${path}/app-${i}`, name: `app-${i}`, kind: 'functionapp', properties: { sku: 'Standard' },
+    }));
+    const result = await runCli(['lifecycle', '--resource-group', 'rg-demo', '--subscription', SUB, '--offline'],
+      deps(fakeFetch([on('GET', `${path}?`, { value: sites }), on('GET', '/config/web', {}, 403)], calls), { referencesDir: REFERENCES }));
+    const data = envelope(result.output).data as { apps: { status: string }[] };
+    expect(data.apps).toHaveLength(22);
+    expect(data.apps.every(app => app.status === 'unknown')).toBe(true);
+    expect(calls.filter(call => new URL(call.url).pathname.endsWith('/config/web'))).toHaveLength(20);
+  });
   it('reports support status from the bundled snapshot when offline', async () => {
     const result = await runCli(['lifecycle', '--lang', 'node', '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
     expect(result.exitCode).toBe(0);
@@ -110,6 +189,20 @@ describe('lifecycle command', () => {
     expect(data.provenance).toMatchObject({ published: 'unavailable', live: 'used' });
     expect(data.languages.python.find(entry => entry.version === '3.15')).toMatchObject({ end: '2031-10-31', preview: true });
     expect(data.languages.python.find(entry => entry.version === '3.6')).toMatchObject({ end: '2021-12-23' });
+  });
+
+  it('keeps snapshot deadlines when live metadata omits the date or only covers another OS', async () => {
+    const stacks = { value: [{ name: 'node', properties: { majorVersions: [{ minorVersions: [{
+      stackSettings: { linuxRuntimeSettings: { runtimeVersion: 'Node|18' } },
+    }] }] } }] };
+    const result = await runCli(['lifecycle', '--lang', 'node'], deps(fakeFetch([
+      on('GET', '/providers/Microsoft.Web/functionAppStacks', stacks),
+    ]), { referencesDir: REFERENCES }));
+    const data = envelope(result.output).data as { languages: { node: { version: string }[] } };
+    expect(data.languages.node.filter(entry => entry.version === '18')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ os: ['linux'], end: '2025-04-30', status: 'unsupported' }),
+      expect.objectContaining({ os: ['windows'], end: '2025-04-30', status: 'unsupported' }),
+    ]));
   });
 
   it('uses a published copy only when it is newer than the snapshot', async () => {
@@ -215,6 +308,78 @@ describe('check project', () => {
     expect(find(result.output, 'model.dotnet-in-process')).toMatchObject({ status: 'eol-scheduled', deadline: '2026-11-10', evidence: [{ file: 'App.csproj', line: 7 }] });
   });
 
+  it('reports the .NET isolated migration decisions in the fixture', async () => {
+    const dir = join(process.cwd(), 'tests', 'fixtures', 'dotnet-isolated-checks');
+    const result = await runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    expect(result.exitCode).toBe(0);
+    expect(codes(result.output)).toEqual(['dotnet.isolated-application-insights', 'dotnet.isolated-execution-context']);
+    expect(find(result.output, 'dotnet.isolated-execution-context')).toMatchObject({
+      severity: 'info', source: expect.stringContaining('migrate-dotnet-to-isolated-model#project-file'),
+      evidence: [{ file: 'Function.cs', line: 3 }],
+    });
+    expect(find(result.output, 'dotnet.isolated-application-insights')).toMatchObject({
+      severity: 'info', evidence: [{ file: 'App.csproj', line: 9 }],
+      fix: expect.stringMatching(/ConfigureFunctionsApplicationInsights.*host-only/i),
+    });
+  });
+
+  const WORKER_REFERENCE = '<PackageReference Include="Microsoft.Azure.Functions.Worker" />';
+  const executionContext = 'class F { void Run(ExecutionContext context) {} }';
+  const sourceAlias = 'using ExecutionContext = System.Threading.ExecutionContext;';
+  it.each([
+    ['no alias', '', { 'F.cs': executionContext }, true],
+    ['a file alias', '', { 'F.cs': `${sourceAlias}\n${executionContext}` }, false],
+    ['a global source alias', '', { 'F.cs': executionContext, 'Global.cs': `global ${sourceAlias}` }, false],
+    ['an unrelated file alias', '', { 'F.cs': executionContext, 'Other.cs': sourceAlias }, true],
+    ['an MSBuild alias', '<Using Alias="ExecutionContext" Include="System.Threading.ExecutionContext" />', { 'F.cs': executionContext }, false],
+    ['comments and strings', '', { 'F.cs': '// ExecutionContext\nclass F { string name = "ExecutionContext"; }' }, false],
+    ['a fully qualified threading type', '', { 'F.cs': 'class F { System.Threading.ExecutionContext? context; }' }, false],
+    ['source from a nested project', '', { 'Tests/Tests.csproj': '<Project />', 'Tests/F.cs': executionContext }, false],
+  ] as const)('checks ExecutionContext with %s', async (_label, items, files, expected) => {
+    const dir = project({ 'host.json': HOST, 'App.csproj': `<Project><ItemGroup>${WORKER_REFERENCE}${items}</ItemGroup></Project>`, ...files });
+    const result = await runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    expect(codes(result.output).includes('dotnet.isolated-execution-context')).toBe(expected);
+  });
+
+  it.each([
+    ['local setting', WORKER_REFERENCE, '', { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, true],
+    ['source telemetry', WORKER_REFERENCE, 'using Microsoft.ApplicationInsights;\nclass F { TelemetryClient client; }', {}, true],
+    ['worker package', `${WORKER_REFERENCE}<PackageReference Include="Microsoft.Azure.Functions.Worker.ApplicationInsights" />`, '', { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, false],
+    ...['Azure.Monitor.OpenTelemetry.AspNetCore', 'Azure.Monitor.OpenTelemetry.Exporter', 'Microsoft.Azure.Functions.Worker.OpenTelemetry']
+      .map(name => [name, `${WORKER_REFERENCE}<PackageReference Include="${name}" />`, '', { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, false] as const),
+    ['Azure Monitor calls', WORKER_REFERENCE, 'services.AddOpenTelemetry().UseAzureMonitor();', { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, false],
+    ['Functions OTel calls', WORKER_REFERENCE, 'services.AddOpenTelemetry().UseFunctionsWorkerDefaults();', { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, false],
+    ['no Insights', WORKER_REFERENCE, executionContext.replace('ExecutionContext', 'FunctionContext'), {}, false],
+    ['in-process project', '<PackageReference Include="Microsoft.NET.Sdk.Functions" />', executionContext, { APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output' }, false],
+  ] as const)('checks direct worker telemetry with %s', async (_label, items, source, values, expected) => {
+    const dir = project({
+      'host.json': HOST, 'App.csproj': `<Project><ItemGroup>${items}</ItemGroup></Project>`, 'F.cs': source,
+      'local.settings.json': SETTINGS({ FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated', ...values, AzureWebJobsStorage: 'UseDevelopmentStorage=true' }),
+    });
+    const result = await runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    expect(codes(result.output).includes('dotnet.isolated-application-insights')).toBe(expected);
+    expect(codes(result.output)).not.toContain('dotnet.isolated-execution-context');
+    expect(JSON.stringify(result.output)).not.toContain('not-for-output');
+  });
+
+  it.each([
+    ['dotnet', 'dotnet', 'dotnet.isolated-worker-runtime'],
+    ['node', 'node', 'dotnet.isolated-worker-runtime'],
+    ['not-for-output', 'other', 'dotnet.isolated-worker-runtime'],
+    ['', null, 'config.worker-runtime-missing'],
+    ['dotnet-isolated', 'dotnet-isolated', undefined],
+  ] as const)('checks an isolated project with runtime %s', async (worker, reported, expected) => {
+    const dir = project({
+      'host.json': HOST, 'App.csproj': `<Project><ItemGroup>${WORKER_REFERENCE}</ItemGroup></Project>`,
+      'local.settings.json': SETTINGS({ FUNCTIONS_WORKER_RUNTIME: worker, AzureWebJobsStorage: 'UseDevelopmentStorage=true' }),
+    });
+    const result = await runCli(['check', 'project', '--dir', dir, '--offline'], deps(fakeFetch([]), { referencesDir: REFERENCES }));
+    expect(codes(result.output)).toEqual(expected ? [expected] : []);
+    expect(envelope(result.output).data).toHaveProperty('facts', expect.objectContaining({ programmingModel: 'dotnet-isolated', workerRuntime: reported }));
+    if (expected) expect(find(result.output, expected)).toHaveProperty('severity', 'error');
+    expect(JSON.stringify(result.output)).not.toContain('not-for-output');
+  });
+
   it.each([
     ['a Go module', 'app', { 'go.mod': 'module example.com/app\n\ngo 1.22\n' }, true],
     ['a Go source path', 'app.go', {}, true],
@@ -286,6 +451,60 @@ describe('check app', () => {
     ];
   }
   const PLAN_ID = '/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/rg-demo/providers/Microsoft.Web/serverfarms/plan-demo';
+
+  it.each([
+    ['dotnet', { linuxFxVersion: 'DOTNET-ISOLATED|8.0' }, 'linuxFxVersion'],
+    ['node', { windowsFxVersion: 'DOTNET-ISOLATED|8.0' }, 'windowsFxVersion'],
+    ['dotnet-isolated', { linuxFxVersion: 'DOTNET-ISOLATED|8.0' }, null],
+    ['unexpected-value', { windowsFxVersion: 'DOTNET-ISOLATED|8.0' }, null],
+    ['dotnet', { netFrameworkVersion: 'v8.0' }, null],
+  ] as const)('compares Azure worker %s with stack %j', async (workerRuntime, stack, mismatch) => {
+    const site = { id: APP_ID, name: 'func-demo', location: 'japaneast', kind: 'functionapp', properties: { state: 'Running' } };
+    const routes = appRoutes(site, { properties: stack }, undefined, {
+      FUNCTIONS_WORKER_RUNTIME: workerRuntime,
+      APPLICATIONINSIGHTS_CONNECTION_STRING: 'not-for-output',
+    });
+    const result = await runCli(['check', 'app', '--app', APP_ID, '--offline'], deps(fakeFetch(routes), { referencesDir: REFERENCES }));
+    expect(result.exitCode).toBe(0);
+    if ('linuxFxVersion' in stack || 'netFrameworkVersion' in stack) {
+      expect(envelope(result.output).data).toHaveProperty('facts', expect.objectContaining({ workerRuntime, ...stack }));
+    }
+    const finding = find(result.output, 'dotnet.isolated-worker-runtime');
+    if (mismatch) expect(finding).toMatchObject({
+      severity: 'error',
+      evidence: [{ property: 'FUNCTIONS_WORKER_RUNTIME', value: workerRuntime }, { property: `siteConfig.${mismatch}`, value: 'DOTNET-ISOLATED|8.0' }],
+    });
+    else expect(finding).toBeUndefined();
+    expect(JSON.stringify(result.output)).not.toContain('not-for-output');
+  });
+
+  it('reports the obsolete worker setting without treating it as the effective runtime on Flex', async () => {
+    const site = {
+      id: APP_ID, name: 'func-demo', location: 'japaneast', kind: 'functionapp,linux',
+      properties: { state: 'Running', functionAppConfig: { runtime: { name: 'dotnet-isolated', version: '8.0' } } },
+    };
+    const routes = appRoutes(site, { properties: {} }, undefined, { FUNCTIONS_WORKER_RUNTIME: 'dotnet' });
+    const result = await runCli(['check', 'app', '--app', APP_ID, '--offline'], deps(fakeFetch(routes), { referencesDir: REFERENCES }));
+    expect(find(result.output, 'dotnet.isolated-worker-runtime')).toMatchObject({
+      severity: 'info',
+      evidence: [{ property: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet' }, { property: 'functionAppConfig.runtime.name', value: 'dotnet-isolated' }],
+    });
+    expect(codes(result.output)).not.toContain('model.dotnet-in-process');
+  });
+
+  it('names a supported target in the language finding for a Flex app', async () => {
+    const site = { id: APP_ID, name: 'func-demo', kind: 'functionapp,linux', properties: { functionAppConfig: { runtime: { name: 'python', version: '3.9' } } } };
+    const routes = [
+      ...appRoutes(site, { properties: {} }, undefined, {}),
+      on('GET', '/providers/Microsoft.Web/functionAppStacks', STACKS),
+    ];
+    const result = await runCli(['check', 'app', '--app', APP_ID], deps(fakeFetch(routes), { referencesDir: REFERENCES }));
+    expect(result.exitCode).toBe(0);
+    expect(find(result.output, 'language.python.3.9')).toMatchObject({
+      candidates: [{ version: '3.14', reason: 'azure-default' }],
+      fix: expect.stringContaining("Python 3.14 (Azure's default)"),
+    });
+  });
 
   it('finds lifecycle, monitoring, and deployment problems on a Linux Consumption app without leaking values', async () => {
     const site = { id: APP_ID, name: 'func-demo', location: 'japaneast', kind: 'functionapp,linux', properties: { state: 'Running', httpsOnly: false, serverFarmId: PLAN_ID } };

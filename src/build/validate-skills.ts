@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findLearn, LEARN_INDEX_FILE, loadLearnIndex, type LearnIndex } from '../tools/app/learn.js';
 import { parseMarkdownFrontmatter } from './loader.js';
 
 export interface SkillValidationError {
@@ -18,6 +19,39 @@ export interface SkillValidationResult {
 
 const REQUIRED_SKILL_FILES = ['SKILL.md'] as const;
 const MAX_SKILL_DESCRIPTION_LENGTH = 1024;
+const LEARN_REFERENCE = /\blearn:[a-z0-9_-]+(?:\/[a-z0-9_-]+)*(?:\.md)?(?:#[a-z0-9_-]*)?/gi;
+
+function* markdownPaths(root: string, dir = ''): Generator<string> {
+  for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    const file = posix.join(dir, entry.name);
+    if (entry.isDirectory()) yield* markdownPaths(root, file);
+    else if (entry.isFile() && /\.md$/i.test(entry.name)) yield file;
+  }
+}
+
+function validateLearnReferences(skillDir: string, skillId: string): SkillValidationError[] {
+  const cacheFile = `assets/${LEARN_INDEX_FILE}`;
+  let index: LearnIndex | undefined;
+  try {
+    index = loadLearnIndex(join(skillDir, 'assets'));
+  } catch (error) {
+    return [{ skillId, file: cacheFile, message: `Cannot read Learn cache: ${String(error)}. Run npm run generate:docs-index.` }];
+  }
+  if (!index) return [{ skillId, file: cacheFile, message: 'Missing Learn cache. Run npm run generate:docs-index.' }];
+
+  const errors: SkillValidationError[] = [];
+  for (const file of markdownPaths(skillDir)) {
+    const lines = readFileSync(join(skillDir, file), 'utf-8').split('\n');
+    for (const [line, text] of lines.entries()) {
+      for (const [id] of text.matchAll(LEARN_REFERENCE)) {
+        if (!findLearn(index, id)) {
+          errors.push({ skillId, file, message: `Unresolved Learn reference on line ${line + 1}: ${id}` });
+        }
+      }
+    }
+  }
+  return errors;
+}
 
 export function validateSkills(skillsDir: string): SkillValidationResult {
   const errors: SkillValidationError[] = [];
@@ -36,6 +70,7 @@ export function validateSkills(skillsDir: string): SkillValidationResult {
 
   for (const dirName of skillDirs) {
     const skillDir = join(skillsDir, dirName);
+    if (dirName === 'azure-functions') errors.push(...validateLearnReferences(skillDir, dirName));
     for (const file of REQUIRED_SKILL_FILES) {
       const filePath = join(skillDir, file);
       if (!existsSync(filePath) || !statSync(filePath).isFile()) {

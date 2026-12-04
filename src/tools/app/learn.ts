@@ -8,8 +8,9 @@ export const LEARN_INDEX_FILE = 'learn-index.json.gz';
 export const LEARN_PREFIX = 'learn:';
 
 export interface LearnSection {
-  /** Heading slug, unique within the article; also the Learn page anchor. */
+  /** Learn-style heading slug, unique within the article. */
   id: string;
+  aliases?: string[];
   title: string;
   text: string;
   /** Zone pivots the section text belongs to, for example `programming-language-python` or `flex-consumption-plan`. */
@@ -184,6 +185,7 @@ export function findLearn(index: LearnIndex, id: string): { article: LearnArticl
   const article = index.articles.find(candidate => candidate.id.toLowerCase() === articleId.toLowerCase());
   if (!article) return undefined;
   if (sectionId === undefined) return { article };
-  const section = article.sections.find(candidate => candidate.id === sectionId.toLowerCase());
+  const slug = sectionId.toLowerCase();
+  const section = article.sections.find(candidate => candidate.id === slug || candidate.aliases?.includes(slug));
   return section ? { article, section } : undefined;
 }

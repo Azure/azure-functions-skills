@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { runCli } from '../src/tools/app/cli.js';
 import type { BackgroundProcess, LocalDeps, LoopbackResponse, RunResult } from '../src/tools/app/local/exec.js';
 import { EXIT } from '../src/tools/app/output.js';
@@ -14,12 +16,16 @@ afterEach(() => {
 
 function project(files: Record<string, string>): string {
   const dir = createTempDir('app-tool-local-');
-  TEMP_DIRS.push(dir);
+  TEMP_DIRS.push(dir, expectedWorkDir(dir));
   for (const [name, content] of Object.entries(files)) {
     mkdirSync(join(dir, name, '..'), { recursive: true });
     writeFileSync(join(dir, name), content);
   }
   return dir;
+}
+
+function expectedWorkDir(dir: string): string {
+  return join(tmpdir(), 'azure-functions-local', createHash('sha256').update(resolve(dir).toLowerCase()).digest('hex').slice(0, 16));
 }
 
 interface Started {
@@ -88,6 +94,7 @@ function fakeLocal(options: FakeOptions = {}): { local: LocalDeps; ran: string[]
 
 interface VerifyData {
   functionDir: string;
+  workDir: string;
   language: string;
   settings: { created: boolean };
   storage: { connection: string; need: string; azurite: string };
@@ -124,19 +131,36 @@ describe('local verify', () => {
     expect(data.invocation).toMatchObject({ function: 'hello', method: 'GET', status: 200 });
     expect(data.invocation?.body).not.toContain('abc');
     expect(data.cleanup.host).toBe('stopped');
-    expect(existsSync(join(dir, '.azure-functions', 'local-install.json'))).toBe(true);
-    expect(readFileSync(join(dir, '.azure-functions', '.gitignore'), 'utf-8')).toBe('*\n');
   });
 
-  it('skips the install when requirements did not change', async () => {
-    const dir = project(PYTHON_APP);
-    await verify(dir, fakeLocal({ run: { 'uv --version': MISSING } }));
+  it('keeps Azurite data and the reusable install marker outside the project', async () => {
+    const dir = project({
+      ...PYTHON_APP,
+      'local.settings.json': JSON.stringify({ Values: { FUNCTIONS_WORKER_RUNTIME: 'python', AzureWebJobsStorage: 'UseDevelopmentStorage=true' } }),
+      'function_app.py': '@app.timer_trigger(schedule="0 */5 * * * *")',
+    });
+    const first = fakeLocal();
+    const http = first.local.http;
+    first.local.http = async (url, request) => url === 'http://127.0.0.1:10000/' && first.started.some(proc => proc.command === 'azurite')
+      ? { status: 400, headers: { server: 'Azurite-Blob' }, body: '' }
+      : http(url, request);
+    const { result, data } = await verify(dir, first, ['--start-azurite']);
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(existsSync(join(dir, '.azure-functions'))).toBe(false);
+    const workDir = expectedWorkDir(dir);
+    expect(data.workDir).toBe(workDir);
+    const azurite = first.started.find(proc => proc.command === 'azurite');
+    expect(azurite?.args.slice(-2)).toEqual(['--location', join(workDir, 'azurite')]);
+    expect(JSON.parse(readFileSync(join(workDir, 'local-install.json'), 'utf-8'))).toEqual({ language: 'python', hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+
     mkdirSync(join(dir, '.venv', 'bin'), { recursive: true });
     writeFileSync(join(dir, '.venv', 'bin', 'python'), '');
-    const fake = fakeLocal();
-    const { data } = await verify(dir, fake);
-    expect(data.install.skipped).toBe(true);
+    const fake = fakeLocal({ http: { 'http://127.0.0.1:10000/': { status: 400, headers: { server: 'Azurite-Blob' }, body: '' } } });
+    const second = await verify(dir, fake);
+    expect(second.result.exitCode).toBe(EXIT.ok);
+    expect(second.data.install.skipped).toBe(true);
     expect(fake.ran.some(line => line.includes('pip install'))).toBe(false);
+    expect(existsSync(join(dir, '.azure-functions'))).toBe(false);
   });
 
   it('reuses an existing venv and installs only the requirements', async () => {
@@ -165,6 +189,67 @@ describe('local verify', () => {
     expect(fake.ran).toContain('go version');
     expect(fake.started[0].args).toEqual(['start', '--port', '7072']);
     expect(fake.started[0].env?.FUNCTIONS_CLI_NATIVE_LANGUAGE).toBe('go');
+  });
+
+  it.each([
+    ['versioned attribute', '<Project Sdk="Azure.Functions.Sdk/1.1.0" />'],
+    ['single-quoted attribute', "<Project Sdk='Azure.Functions.Sdk' />"],
+    ['SDK element', '<Project><Sdk Name="Azure.Functions.Sdk" Version="1.1.0" /></Project>'],
+  ])('starts func in the build output for an Azure.Functions.Sdk %s', async (_label, xml) => {
+    const dir = project({
+      'host.json': '{"version":"2.0"}',
+      'local.settings.json': JSON.stringify({ Values: { FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated' } }),
+      'App.csproj': xml,
+      'bin/Debug/net10.0/local.settings.json': '{}',
+    });
+    const fake = fakeLocal({ run: { 'dotnet build --nologo -t:Build -getProperty:TargetDir': { ...OK, stdout: `${join(dir, 'bin', 'Debug', 'net10.0')}\n` } } });
+    const { result, body } = await verify(dir, fake);
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(fake.started[0]).toMatchObject({ command: 'func', args: ['start', '--port', '7071'], cwd: join(dir, 'bin', 'Debug', 'net10.0'), stopped: true });
+    expect(body.findings).not.toContainEqual(expect.objectContaining({ code: 'TargetLocalSettingsMissing' }));
+  });
+
+  it('passes project local settings as environment when the Functions SDK output lacks them, without copying', async () => {
+    const dir = project({
+      'host.json': '{"version":"2.0"}',
+      'local.settings.json': JSON.stringify({ Values: { FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated', AzureWebJobsStorage: 'UseDevelopmentStorage=true', Retries: 3 } }),
+      'App.csproj': '<Project Sdk="Azure.Functions.Sdk" />',
+      'bin/Debug/net10.0/host.json': '{"version":"2.0"}',
+    });
+    const target = join(dir, 'bin', 'Debug', 'net10.0');
+    const fake = fakeLocal({ run: { 'dotnet build --nologo -t:Build -getProperty:TargetDir': { ...OK, stdout: target } } });
+    const { result, body } = await verify(dir, fake);
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(fake.started[0].env).toMatchObject({ FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated', AzureWebJobsStorage: 'UseDevelopmentStorage=true', Retries: '3' });
+    expect(body.findings).toContainEqual(expect.objectContaining({
+      severity: 'info', code: 'TargetLocalSettingsMissing', message: expect.stringContaining(target),
+    }));
+    expect(existsSync(join(target, 'local.settings.json'))).toBe(false);
+  });
+
+  it('fails with an actionable error when the build output folder does not exist', async () => {
+    const dir = project({
+      'host.json': '{"version":"2.0"}',
+      'local.settings.json': JSON.stringify({ Values: { FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated' } }),
+      'App.csproj': '<Project Sdk="Azure.Functions.Sdk" />',
+    });
+    const fake = fakeLocal({ run: { 'dotnet build --nologo -t:Build -getProperty:TargetDir': { ...OK, stdout: join(dir, 'bin', 'Debug', 'net10.0') } } });
+    const { result, body } = await verify(dir, fake);
+    expect(result.exitCode).toBe(EXIT.failed);
+    expect(body.findings).toContainEqual(expect.objectContaining({ code: 'BuildOutputMissing' }));
+    expect(fake.started.some(proc => proc.command === 'func')).toBe(false);
+  });
+
+  it('starts func in the project folder for a Microsoft.NET.Sdk isolated project', async () => {
+    const dir = project({
+      'host.json': '{"version":"2.0"}',
+      'local.settings.json': JSON.stringify({ Values: { FUNCTIONS_WORKER_RUNTIME: 'dotnet-isolated' } }),
+      'App.csproj': '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Microsoft.Azure.Functions.Worker.Sdk" Version="2.0.0" /></ItemGroup></Project>',
+    });
+    const fake = fakeLocal();
+    await verify(dir, fake);
+    expect(fake.ran.some(line => line.startsWith('dotnet build'))).toBe(false);
+    expect(fake.started[0]).toMatchObject({ command: 'func', args: ['start', '--port', '7071'], cwd: dir });
   });
 
   it('stops before starting the host when a storage trigger needs Azurite and it is not running', async () => {

@@ -6,16 +6,17 @@ import { boolFlag, stringFlag, type ParsedArgs } from '../args.js';
 import { checkApp } from '../checks/app.js';
 import { scanProject } from '../checks/project.js';
 import { findDoc, loadDocs } from '../docs.js';
-import type { Plan, Site, SiteConfig } from '../inspect.js';
-import { deadlineStatus, LANGUAGE_WARNING_DAYS, LANGUAGES, loadLifecycle, sortFindings, today, type CheckFinding, type Language } from '../lifecycle.js';
+import { appOs, knownPlanKind, runtimeOf, type Plan, type Site, type SiteConfig } from '../inspect.js';
+import { languageEntry, languageOf, LANGUAGES, LANGUAGE_WARNING_DAYS, loadLifecycle, normalizeVersion, recommendTarget, runtimeStatus, sortFindings, today, type CheckFinding, type Language, type VersionEntry } from '../lifecycle.js';
 import { EXIT, ToolError } from '../output.js';
-import { WEB_API_VERSION } from '../target.js';
+import { parseAppId, validateScope, WEB_API_VERSION } from '../target.js';
 import { appTarget, armList, tryRead } from './common.js';
 import type { CommandSpec, ToolContext } from './types.js';
 
-const OFFLINE_NOTE = '--offline uses only the bundled snapshot; otherwise a newer published copy and live functionAppStacks dates are used (data.provenance says which).';
+const OFFLINE_NOTE = '--offline uses only the bundled lifecycle snapshot; otherwise a newer published copy and live functionAppStacks metadata are used (see data.provenance).';
 const METRIC_ALERTS_API_VERSION = '2018-03-01';
 const LOG_ALERTS_API_VERSION = '2023-12-01';
+const MAX_INVENTORY_CONFIG_READS = 20;
 const LANGUAGE_SECTIONS: Readonly<Record<string, string | undefined>> = {
   dotnet: 'c-net', node: 'node-js-typescript', python: 'python', java: 'java', powershell: 'powershell', go: 'go',
 };
@@ -78,28 +79,85 @@ async function languages(args: ParsedArgs, context: ToolContext) {
     throw new ToolError(EXIT.usage, `Unknown language: ${filter}.`, { next: [`Use one of: ${LANGUAGES.join(', ')}.`] });
   }
   const day = today(context.now());
-  const result: Partial<Record<Language, { version: string; end: string | null; status: string; preview?: boolean }[]>> = {};
+  const result: Partial<Record<Language, VersionEntry[]>> = {};
   for (const language of filter ? [filter as Language] : LANGUAGES) {
     result[language] = (loaded.lifecycle.languageVersions.versions[language] ?? []).map(entry => ({
-      version: entry.version,
-      end: entry.end,
-      status: deadlineStatus(entry.end, day, LANGUAGE_WARNING_DAYS) ?? 'supported',
-      ...(entry.preview ? { preview: true } : {}),
+      ...entry,
+      status: runtimeStatus(entry, day),
     }));
   }
   return { loaded, result, day };
 }
 
+async function inventory(resourceGroup: string, args: ParsedArgs, context: ToolContext) {
+  let subscription = stringFlag(args, 'subscription');
+  validateScope({ resourceGroup, subscription });
+  if (!subscription) {
+    const account = await context.run('az', ['account', 'show', '--query', 'id', '--output', 'tsv']);
+    subscription = account.ok ? account.stdout.trim() : '';
+    if (!subscription) throw new ToolError(EXIT.precheck, 'No active Azure CLI subscription. Run `az login` or pass --subscription <id>.');
+    validateScope({ subscription });
+  }
+  const path = `/subscriptions/${subscription}/resourceGroups/${encodeURIComponent(resourceGroup)}/providers/Microsoft.Web/sites`;
+  const [sites, loaded] = await Promise.all([
+    armList<Site>(context.client, path, WEB_API_VERSION),
+    loadLifecycle(context, boolFlag(args, 'offline')),
+  ]);
+  const day = today(context.now());
+  let configReads = 0;
+  const apps = await Promise.all(sites.filter(site => site.kind?.toLowerCase().split(',').includes('functionapp')).map(async site => {
+    const os = appOs(site);
+    const plan = knownPlanKind(site);
+    let runtime = runtimeOf(site, { properties: site.properties.siteConfig ?? {} }, {});
+    if ((!runtime.stack || !runtime.version) && plan !== 'flex-consumption' && configReads < MAX_INVENTORY_CONFIG_READS) {
+      const target = parseAppId(site.id ?? '');
+      if (target && !target.slot && target.subscriptionId.toLowerCase() === subscription.toLowerCase()
+        && target.resourceGroup.toLowerCase() === resourceGroup.toLowerCase()) {
+        configReads += 1;
+        const config = await tryRead(() => context.client.arm<SiteConfig>('GET', `${target.siteId}/config/web`, WEB_API_VERSION));
+        if (config?.properties) {
+          const configured = runtimeOf(site, config, {});
+          if (configured.stack) runtime = configured;
+        }
+      }
+    }
+    const language = languageOf(runtime.stack);
+    const version = language ? normalizeVersion(language, runtime.version) : null;
+    const entry = language && version ? languageEntry(loaded.lifecycle, language, version, os) : undefined;
+    const recommendation = language && version
+      ? recommendTarget(language, version, { os, plan }, loaded.lifecycle.languageVersions.versions[language] ?? [])
+      : { compatibility: 'unknown', candidates: [] };
+    return {
+      name: site.name, language: language ?? runtime.stack ?? null, version, os: os ?? null, plan: plan ?? null,
+      status: entry ? runtimeStatus(entry, day) : 'unknown', end: entry?.end ?? null, ...recommendation,
+    };
+  }));
+  return {
+    summary: `${apps.length} Function App(s) in ${resourceGroup}; ${apps.filter(app => app.status === 'unsupported').length} out of support, ${apps.filter(app => app.status === 'eol-scheduled').length} ending within ${LANGUAGE_WARNING_DAYS} days, ${apps.filter(app => app.status === 'unknown').length} unknown.`,
+    data: { resourceGroup, provenance: loaded.provenance, apps },
+    next: apps.some(app => app.status === 'unknown')
+      ? ['Use `check app --app <name>` for apps whose runtime or support status could not be determined from the available configuration.']
+      : [],
+  };
+}
+
 export const checkCommands: CommandSpec[] = [
   {
     name: 'lifecycle',
-    usage: 'lifecycle [--lang <dotnet|node|python|java|powershell>] [--offline]',
-    description: 'Support dates and status for languages, programming models, host versions, extension bundles, and hosting plans.',
+    usage: 'lifecycle [--lang <dotnet|node|python|java|powershell> | --resource-group <rg> [--subscription <id>]] [--offline]',
+    description: 'List lifecycle data, or inventory a resource group’s Function App runtimes and supported upgrade targets.',
     details: [
-      'Status is "unsupported" after the end date, "eol-scheduled" within 365 days of it, else "supported". A null end means no confirmed date.',
+      'Status is "unsupported" on or after the end date, "eol-scheduled" within 365 days of it, or "deprecated", "preview", or "supported". A null end means no confirmed date.',
+      'With --resource-group, inventory uses the Azure CLI active subscription unless --subscription is passed. Missing runtime data is reported as unknown.',
       OFFLINE_NOTE,
     ],
     async handler(args, context) {
+      const resourceGroup = stringFlag(args, 'resource-group');
+      if (resourceGroup !== undefined) {
+        if (stringFlag(args, 'lang') !== undefined) throw new ToolError(EXIT.usage, 'Use either --lang or --resource-group, not both.');
+        return inventory(resourceGroup, args, context);
+      }
+      if (stringFlag(args, 'subscription') !== undefined) throw new ToolError(EXIT.usage, '--subscription requires --resource-group.');
       const { loaded, result, day } = await languages(args, context);
       const { lifecycle } = loaded;
       return {
@@ -149,8 +207,9 @@ export const checkCommands: CommandSpec[] = [
     usage: 'check app --app <name|id> [--offline]',
     description: 'Check a deployed Function App with deterministic rules: lifecycle, health, deprecated settings, security exposure, monitoring and alerts, and deployment.',
     details: [
-      'Read-only. Reads the site, its config, setting names, the plan, the functions list, basic auth policies, authentication (EasyAuth) state, and alert rules; never returns setting values.',
+      'Read-only. Reads the site, its config, the plan, the functions list, basic auth policies, authentication (EasyAuth) state, and alert rules. Reports only recognized non-secret setting values.',
       'data.facts.access summarizes exposure (public network access, IP restriction counts, EasyAuth, basic auth); null means it could not be read.',
+      'For .NET apps, data.facts includes the recognized worker runtime and .NET stack settings when available.',
       OFFLINE_NOTE,
     ],
     async handler(args, context) {

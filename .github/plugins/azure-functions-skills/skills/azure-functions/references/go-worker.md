@@ -12,7 +12,7 @@ form in `go get` and every import.
 
 ## Registration
 
-Use the [Go developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-go)
+Use the Go developer reference (`docs get learn:functions-reference-go#function-registration`)
 and the [Go worker documentation](https://azure.github.io/azure-functions-golang-worker/).
 Check trigger support and signatures in the selected
 [worker release](https://github.com/Azure/azure-functions-golang-worker/releases).

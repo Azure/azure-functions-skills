@@ -5,6 +5,7 @@ import { EXIT, ToolError, type Finding } from '../output.js';
 import { WEB_API_VERSION, queryGraph, type AppTarget } from '../target.js';
 import { appTarget, requireApproval, tryRead, waitFor, writeArm as write, type PlanStep } from './common.js';
 import { readHostStatus } from './ops.js';
+import { inspectNetwork, inspectStorageFirewall } from './network-inspect.js';
 import type { CommandSpec, ToolContext } from './types.js';
 
 export const NETWORK_API_VERSION = '2024-05-01';
@@ -64,9 +65,10 @@ function formatIp(value: number): string {
 
 /** Returns the first aligned block of `/length` inside the address spaces that overlaps no used prefix. */
 export function findFreePrefix(spaces: readonly string[], used: readonly string[], length: number): string | undefined {
-  const taken = used.map(cidr);
+  const ipv4 = (prefix: string) => !prefix.includes(':');
+  const taken = used.filter(ipv4).map(cidr);
   const size = 2 ** (32 - length);
-  for (const space of spaces.map(cidr)) {
+  for (const space of spaces.filter(ipv4).map(cidr)) {
     if (space.length > length) continue;
     for (let start = space.start; start + size - 1 <= space.end; start += size) {
       const end = start + size - 1;
@@ -189,6 +191,12 @@ async function chooseSubnet(args: ParsedArgs, context: ToolContext, app: AppTarg
 
 export const networkCommands: CommandSpec[] = [
   {
+    name: 'network inspect',
+    usage: 'network inspect --app <name|id> [--slot <s>]',
+    description: 'Read VNet integration, app and dependency private endpoints, private DNS links and records, and configuration mismatches (R0).',
+    handler: (args, { client }) => inspectNetwork(client, args, NETWORK_API_VERSION),
+  },
+  {
     name: 'vnet integrate',
     usage: 'vnet integrate --app <name|id> [--slot <s>] (--subnet <subnet-id> | --vnet <vnet-id|name> --create-subnet [--subnet-name snet-functions] | --create-vnet [--vnet-name <name>] [--address-space <cidr, default: first free private /16>]) [--approve]',
     description: 'Connect the app to a VNet subnet for outbound traffic: checks region, size, delegation, and providers, creates what is missing, integrates, and verifies.',
@@ -210,6 +218,8 @@ export const networkCommands: CommandSpec[] = [
       const errors = choice.findings.filter(finding => finding.severity === 'error');
       if (errors.length) throw new ToolError(EXIT.precheck, `Pre-check failed: ${errors.map(finding => finding.code).join(', ')}.`, { findings: choice.findings });
 
+      const storageFindings = await inspectStorageFirewall(client, app, site, choice.subnetId);
+      const storageBlocked = storageFindings.some(finding => finding.code === 'StorageBlocksSubnet');
       const steps: PlanStep[] = [];
       if (rule.needsAppProvider) {
         const provider = await client.arm<{ registrationState?: string }>('GET', `/subscriptions/${app.subscriptionId}/providers/Microsoft.App`, PROVIDER_API_VERSION);
@@ -225,7 +235,7 @@ export const networkCommands: CommandSpec[] = [
         impact: `${current ? `Move ${app.label} from ${current} to` : `Integrate ${app.label} with`} ${choice.subnetId}. The app restarts; outbound traffic goes through the VNet${hostingPlan === 'FlexConsumption' ? ' (all traffic on Flex Consumption)' : ''}. Storage and other dependencies must stay reachable from the subnet (NSG, route table, private DNS).`,
         steps,
         rollback: current ? `vnet integrate ${app.ref} --subnet ${current}` : `vnet remove ${app.ref}`,
-      }, choice.findings);
+      }, [...choice.findings, ...storageFindings]);
 
       const check = `app inspect ${app.ref}`;
       for (const step of steps) {
@@ -243,7 +253,7 @@ export const networkCommands: CommandSpec[] = [
       }
       const after = await client.arm<Site>('GET', app.id, WEB_API_VERSION);
       const verified = sameId(after.properties.virtualNetworkSubnetId, choice.subnetId);
-      const host = verified ? await waitFor(() => tryRead(() => readHostStatus(client, app)), status => status.state === 'Running', { sleep: context.sleep, waitMs: HOST_WAIT_MS, intervalMs: 10_000 }) : undefined;
+      const host = verified && !storageBlocked ? await waitFor(() => tryRead(() => readHostStatus(client, app)), status => status.state === 'Running', { sleep: context.sleep, waitMs: HOST_WAIT_MS, intervalMs: 10_000 }) : undefined;
       const findings: Finding[] = [];
       if (!verified) findings.push({ severity: 'warning', code: 'IntegrationNotVerified', message: 'virtualNetworkSubnetId does not match yet.', fix: 'Run `app inspect` in a minute. Do not resend.' });
       if (host && !host.done) {
@@ -251,9 +261,11 @@ export const networkCommands: CommandSpec[] = [
       }
       return {
         summary: verified ? `${app.label} is integrated with ${choice.subnetId}${host?.done ? ' and the host is Running' : ''}.` : `${app.label}: the integration request succeeded but the app does not show the subnet yet.`,
-        data: { verified, hostState: host?.value?.state, subnetId: choice.subnetId, steps: steps.map(step => step.action) },
-        findings: [...choice.findings.filter(item => item.severity === 'info'), ...findings],
-        next: host?.done ? [] : ['Check the app still starts: `host status`, then `logs query --preset errors --since 15m`.'],
+        data: { verified, hostState: host?.value?.state, ...(storageBlocked ? { hostWaitSkipped: 'storage-firewall' } : {}), subnetId: choice.subnetId, steps: steps.map(step => step.action) },
+        findings: [...choice.findings.filter(item => item.severity === 'info'), ...storageFindings, ...findings],
+        next: storageBlocked
+          ? ['Open the storage path using a service endpoint and subnet rule or a private endpoint and private DNS zone. Check with `network inspect`, then run `host status`.']
+          : host?.done ? [] : ['Check the app still starts: `host status`, then `logs query --preset errors --since 15m`.'],
       };
     },
   },

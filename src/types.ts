@@ -8,6 +8,7 @@ export interface Skill {
   title: string;
   description: string;
   argumentHint: string | null;
+  disableModelInvocation: boolean;
   category: string;
   content: string;
   referencesDir: string | null;

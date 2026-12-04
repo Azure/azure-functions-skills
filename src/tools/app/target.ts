@@ -25,6 +25,7 @@ export interface TargetOptions {
   resourceGroup?: string;
   subscription?: string;
   slot?: string;
+  notFoundExitCode?: typeof EXIT.usage | typeof EXIT.precheck;
 }
 
 const APP_ID = /^\/subscriptions\/([0-9a-f-]{36})\/resourceGroups\/([-\w.()]+)\/providers\/Microsoft\.Web\/sites\/([A-Za-z0-9-]+)(?:\/slots\/([A-Za-z0-9-]+))?$/i;
@@ -104,7 +105,7 @@ async function resolveSite(client: AzureClient, options: TargetOptions): Promise
   const rows = await queryGraph(client, `resources | where ${filters.join(' and ')} | project id, name, resourceGroup, subscriptionId, kind`, options.subscription);
 
   if (rows.length === 0) {
-    throw new ToolError(EXIT.usage, `No app named "${options.app}" was found in the subscriptions you can access.`, {
+    throw new ToolError(options.notFoundExitCode ?? EXIT.usage, `No app named "${options.app}" was found in the subscriptions you can access.`, {
       next: ['Run `app find` to list Function Apps, or pass --subscription / the full resource ID.'],
     });
   }

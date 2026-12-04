@@ -62,9 +62,9 @@ function errorEnvelope(command, exitCode, message, options = {}) {
 }
 
 // src/tools/app/auth.ts
-var runCommand = (command, args) => new Promise((resolve7) => {
+var runCommand = (command, args) => new Promise((resolve8) => {
   execFile(command, [...args], { shell: process.platform === "win32", windowsHide: true, maxBuffer: 1024 * 1024, timeout: 6e4 }, (error, stdout, stderr) => {
-    resolve7({ ok: !error, stdout: String(stdout), stderr: String(stderr) });
+    resolve8({ ok: !error, stdout: String(stdout), stderr: String(stderr) });
   });
 });
 function createTokenProvider(run = runCommand) {
@@ -100,14 +100,38 @@ function readToken(stdout, field) {
 }
 
 // src/tools/app/args.ts
+var COMMAND_ALIASES = /* @__PURE__ */ new Map([
+  ["settings", "list"]
+]);
+var FLAG_ALIASES = /* @__PURE__ */ new Map([
+  ["group", { name: "resource-group" }],
+  ["rg", { name: "resource-group" }],
+  ["path", { name: "dir", command: "env check" }]
+]);
+var VALUE_ALIASES = /* @__PURE__ */ new Map([
+  ["plan", {
+    commands: /* @__PURE__ */ new Set(["env check", "docs search"]),
+    aliases: /* @__PURE__ */ new Map([
+      ["flexconsumption", "flex"],
+      ["flex-consumption", "flex"],
+      ["flex consumption", "flex"],
+      ["fc1", "flex"],
+      ["elasticpremium", "premium"],
+      ["elastic-premium", "premium"],
+      ["elastic premium", "premium"],
+      ["ep1", "premium"],
+      ["ep2", "premium"],
+      ["ep3", "premium"],
+      ["app-service", "dedicated"],
+      ["dynamic", "consumption"],
+      ["y1", "consumption"],
+      ["containerapps", "container-apps"]
+    ])
+  }]
+]);
 function parseArgs(argv, booleanFlags = /* @__PURE__ */ new Set()) {
   const positionals = [];
-  const flags = /* @__PURE__ */ new Map();
-  const lists = /* @__PURE__ */ new Map();
-  const add = (name, value) => {
-    flags.set(name, value);
-    lists.set(name, [...lists.get(name) ?? [], value]);
-  };
+  const entries = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--") {
@@ -122,12 +146,25 @@ function parseArgs(argv, booleanFlags = /* @__PURE__ */ new Set()) {
     const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq);
     if (!name) throw new ToolError(EXIT.usage, `Invalid flag "${arg}".`);
     if (eq !== -1) {
-      add(name, arg.slice(eq + 1));
+      entries.push([name, arg.slice(eq + 1)]);
     } else if (booleanFlags.has(name) || i + 1 >= argv.length || argv[i + 1].startsWith("--")) {
-      flags.set(name, true);
+      entries.push([name, true]);
     } else {
-      add(name, argv[++i]);
+      entries.push([name, argv[++i]]);
     }
+  }
+  const subcommand = positionals.length === 1 ? COMMAND_ALIASES.get(positionals[0]) : void 0;
+  if (subcommand) positionals.push(subcommand);
+  const command = positionals.slice(0, 2).join(" ");
+  const flags = /* @__PURE__ */ new Map();
+  const lists = /* @__PURE__ */ new Map();
+  for (const [rawName, rawValue] of entries) {
+    const alias = FLAG_ALIASES.get(rawName);
+    const name = alias && (!alias.command || alias.command === command) ? alias.name : rawName;
+    const normalizer = VALUE_ALIASES.get(name);
+    const value = typeof rawValue === "string" && normalizer?.commands.has(command) ? normalizer.aliases.get(rawValue.toLowerCase()) ?? rawValue : rawValue;
+    flags.set(name, value);
+    if (typeof value === "string") lists.set(name, [...lists.get(name) ?? [], value]);
   }
   return { positionals, flags, lists };
 }
@@ -201,10 +238,10 @@ function namesOnly(value) {
 function redactFields(value) {
   if (Array.isArray(value)) return value.map(redactFields);
   if (value && typeof value === "object") {
-    const record = value;
-    const pairName = typeof record.name === "string" && typeof record.value === "string" ? record.name : void 0;
+    const record2 = value;
+    const pairName = typeof record2.name === "string" && typeof record2.value === "string" ? record2.name : void 0;
     return Object.fromEntries(
-      Object.entries(record).map(([key, inner]) => {
+      Object.entries(record2).map(([key, inner]) => {
         if (pairName !== void 0 && key === "value") return [key, redactValue(pairName, inner).value];
         if (typeof inner === "string" && inner && SECRET_FIELD.test(key)) return [key, isKeyVaultReference(inner) ? inner : REDACTED];
         return [key, redactFields(inner)];
@@ -434,9 +471,26 @@ function toAzureError(status, text, url) {
 import { createHash } from "node:crypto";
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join4, resolve } from "node:path";
+import { join as join5, resolve } from "node:path";
 
 // src/tools/app/inspect.ts
+function appOs(site) {
+  if (site.properties.reserved === true || site.properties.functionAppConfig || /(?:^|,)linux(?:,|$)/i.test(site.kind ?? "")) return "linux";
+  return site.kind || site.properties.reserved === false ? "windows" : void 0;
+}
+function knownPlanKind(site, plan) {
+  if (site.properties.managedEnvironmentId) return "container-apps";
+  const sku = plan?.sku?.name ?? "";
+  const tier = plan?.sku?.tier ?? site.properties.sku ?? "";
+  if (site.properties.functionAppConfig || /^(FC1|FlexConsumption)$/i.test(tier) || sku === "FC1") return "flex-consumption";
+  if (sku === "Y1" || /^(Y1|Dynamic)$/i.test(tier)) {
+    const os = appOs(site);
+    return os && (os === "linux" ? "linux-consumption" : "windows-consumption");
+  }
+  if (/^EP\d/i.test(sku) || /^(ElasticPremium|EP\d+)$/i.test(tier)) return "premium";
+  if (/^(Dedicated|Free|Shared|Basic|Standard|Premium(?:V[2-4])?|Isolated(?:V2)?|[FBDSPIM]\d\w*)$/i.test(tier)) return "dedicated";
+  return void 0;
+}
 function detectPlan(site, plan) {
   if (site.properties.managedEnvironmentId) return "ContainerApps";
   if (site.properties.functionAppConfig || plan?.sku?.name === "FC1" || plan?.sku?.tier === "FlexConsumption") return "FlexConsumption";
@@ -450,7 +504,7 @@ function scmHost(site) {
 function runtimeOf(site, config, settings) {
   const flex = site.properties.functionAppConfig?.runtime;
   if (flex?.name) return { stack: flex.name, version: flex.version };
-  const fx = config.properties.linuxFxVersion;
+  const fx = config.properties.linuxFxVersion || config.properties.windowsFxVersion;
   if (fx && fx.includes("|")) {
     const [stack2, version] = fx.split("|");
     return { stack: stack2.toLowerCase(), version };
@@ -596,7 +650,7 @@ async function resolveSite(client, options) {
   if (options.resourceGroup) filters.push(`resourceGroup =~ '${options.resourceGroup}'`);
   const rows = await queryGraph(client, `resources | where ${filters.join(" and ")} | project id, name, resourceGroup, subscriptionId, kind`, options.subscription);
   if (rows.length === 0) {
-    throw new ToolError(EXIT.usage, `No app named "${options.app}" was found in the subscriptions you can access.`, {
+    throw new ToolError(options.notFoundExitCode ?? EXIT.usage, `No app named "${options.app}" was found in the subscriptions you can access.`, {
       next: ["Run `app find` to list Function Apps, or pass --subscription / the full resource ID."]
     });
   }
@@ -612,12 +666,13 @@ async function resolveSite(client, options) {
 // src/tools/app/commands/common.ts
 var LRO_WAIT_MS = 3e5;
 var APP_HINT = "Pass the Function App name or resource ID, for example --app my-func.";
-function appTarget(client, args) {
+function appTarget(client, args, notFoundExitCode) {
   return resolveApp(client, {
     app: requireFlag(args, "app", APP_HINT),
     resourceGroup: stringFlag(args, "resource-group"),
     subscription: stringFlag(args, "subscription"),
-    slot: stringFlag(args, "slot")
+    slot: stringFlag(args, "slot"),
+    notFoundExitCode
   });
 }
 function requireApproval(args, command, plan, findings = []) {
@@ -728,9 +783,9 @@ function checkFinding(input) {
 }
 var ORDER = { unsupported: 0, problem: 1, "eol-scheduled": 2, deprecated: 3, recommended: 4 };
 function sortFindings(findings) {
-  const unique = /* @__PURE__ */ new Map();
-  for (const finding of findings) if (!unique.has(finding.code)) unique.set(finding.code, finding);
-  return [...unique.values()].sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.code.localeCompare(b.code));
+  const unique2 = /* @__PURE__ */ new Map();
+  for (const finding of findings) if (!unique2.has(finding.code)) unique2.set(finding.code, finding);
+  return [...unique2.values()].sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.code.localeCompare(b.code));
 }
 function today(now) {
   return now.toISOString().slice(0, 10);
@@ -760,7 +815,10 @@ function normalizeVersion(language, value) {
   if (language === "python" || language === "powershell") return /^\d+(\.\d+)?/.exec(raw)?.[0] ?? null;
   return null;
 }
-function parseFunctionAppStacks(body) {
+function runtimeStatus(entry, day) {
+  return deadlineStatus(entry.end, day, LANGUAGE_WARNING_DAYS) ?? (entry.deprecated ? "deprecated" : entry.preview ? "preview" : "supported");
+}
+function parseFunctionAppStacks(body, day = today(/* @__PURE__ */ new Date())) {
   const stacks = body?.value;
   if (!Array.isArray(stacks)) throw new TypeError("The functionAppStacks response has no value array.");
   const versions = {};
@@ -769,20 +827,53 @@ function parseFunctionAppStacks(body) {
     if (!language) continue;
     for (const major of stack.properties?.majorVersions ?? []) {
       for (const minor of major.minorVersions ?? []) {
-        for (const settings of [minor.stackSettings?.linuxRuntimeSettings, minor.stackSettings?.windowsRuntimeSettings]) {
-          const end = /^\d{4}-\d{2}-\d{2}/.exec(String(settings?.endOfLifeDate ?? ""))?.[0];
-          const version = end ? normalizeVersion(language, settings?.runtimeVersion) : null;
-          if (!end || !version) continue;
-          const list = versions[language] ??= [];
-          const existing = list.find((entry) => entry.version === version);
-          if (!existing) list.push(settings?.isPreview ? { version, end, preview: true } : { version, end });
-          else if (existing.end && end < existing.end) existing.end = end;
+        for (const os of ["linux", "windows"]) {
+          const settings = minor.stackSettings?.[`${os}RuntimeSettings`];
+          const version = normalizeVersion(language, settings?.runtimeVersion);
+          if (!settings || !version) continue;
+          const entry = {
+            version,
+            end: /^\d{4}-\d{2}-\d{2}/.exec(settings.endOfLifeDate ?? "")?.[0] ?? null,
+            os: [os],
+            ...Array.isArray(settings.Sku) ? { plans: { [os]: settings.Sku.flatMap((sku) => sku.skuCode ? [sku.skuCode] : []) } } : {},
+            ...settings.isPreview ? { preview: true } : {},
+            ...settings.isDeprecated ? { deprecated: true } : {},
+            ...settings.isDefault ? { default: true } : {},
+            ...settings.isHidden ? { hidden: true } : {},
+            ...language === "dotnet" && /in-process/i.test(minor.value ?? "") ? { inProcess: true } : {}
+          };
+          (versions[language] ??= []).push({ ...entry, status: runtimeStatus(entry, day) });
         }
       }
     }
   }
-  if (!Object.keys(versions).length) throw new TypeError("The functionAppStacks response has no end-of-life dates.");
+  if (!Object.keys(versions).length) throw new TypeError("The functionAppStacks response has no recognized runtime versions.");
   return versions;
+}
+var PLAN_SKU = {
+  "flex-consumption": "FC1",
+  "linux-consumption": "Y1",
+  "windows-consumption": "Y1",
+  premium: "ElasticPremium",
+  dedicated: "Dedicated"
+};
+function compareVersions(a, b) {
+  const numeric = (version) => version.replace(/^net(coreapp)?/, "");
+  return numeric(a).localeCompare(numeric(b), "en", { numeric: true });
+}
+function recommendTarget(language, currentVersion, { os, plan }, entries) {
+  const sku = plan && PLAN_SKU[plan];
+  if (!os || !sku) return { compatibility: "unknown", candidates: [] };
+  const variants = entries.filter((entry) => entry.os?.includes(os) && entry.plans?.[os]);
+  const eligible = variants.filter(
+    (entry) => entry.plans?.[os]?.includes(sku) && entry.status === "supported" && !entry.preview && !entry.deprecated && !entry.hidden && !(language === "dotnet" && entry.inProcess) && compareVersions(entry.version, currentVersion) > 0
+  ).sort((a, b) => compareVersions(b.version, a.version));
+  const defaultEntry = eligible.find((entry) => entry.default);
+  const newest = eligible[0];
+  const candidates = [];
+  if (defaultEntry) candidates.push({ version: defaultEntry.version, reason: "azure-default" });
+  if (newest && newest.version !== defaultEntry?.version) candidates.push({ version: newest.version, reason: "newest-supported" });
+  return { compatibility: variants.length ? "confirmed" : "unknown", candidates };
 }
 function isDate(value) {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -827,12 +918,23 @@ function choose(snapshot, published, valid) {
   if (!valid(published)) return { data: snapshot, state: "invalid" };
   return published.checkedOn > snapshot.checkedOn ? { data: published, state: "used" } : { data: snapshot, state: "older" };
 }
-function mergeLive(lifecycle, live) {
+function mergeLive(lifecycle, live, day) {
   const versions = {};
+  const allOs = ["linux", "windows"];
   for (const language of LANGUAGES) {
-    const merged = new Map((lifecycle.languageVersions.versions[language] ?? []).map((entry) => [entry.version, { ...entry }]));
-    for (const entry of live[language] ?? []) merged.set(entry.version, { ...entry });
-    if (merged.size) versions[language] = [...merged.values()];
+    const liveEntries = live[language] ?? [];
+    const baseEntries = lifecycle.languageVersions.versions[language] ?? [];
+    const merged = liveEntries.map((entry) => {
+      if (entry.end) return entry;
+      const end = languageEntry(lifecycle, language, entry.version, entry.os?.[0])?.end;
+      return end ? { ...entry, end, status: runtimeStatus({ ...entry, end }, day) } : entry;
+    });
+    for (const entry of baseEntries) {
+      const scope = entry.os ?? allOs;
+      const remaining = scope.filter((os) => !liveEntries.some((row) => row.version === entry.version && row.os?.includes(os)));
+      if (remaining.length) merged.push(remaining.length === scope.length ? entry : { ...entry, os: remaining });
+    }
+    if (merged.length) versions[language] = merged;
   }
   return { ...lifecycle, languageVersions: { ...lifecycle.languageVersions, versions } };
 }
@@ -849,20 +951,25 @@ async function loadLifecycle(context, offline) {
   ]);
   const lifecycle = choose(snapshotLifecycle, publishedLifecycle, validLifecycle);
   const rules = choose(snapshotRules, publishedRules, validRules);
+  const day = today(context.now());
   let live;
   try {
-    live = stacks === void 0 ? void 0 : parseFunctionAppStacks(stacks);
+    live = stacks === void 0 ? void 0 : parseFunctionAppStacks(stacks, day);
   } catch {
     live = void 0;
   }
   return {
-    lifecycle: live ? mergeLive(lifecycle.data, live) : lifecycle.data,
+    lifecycle: live ? mergeLive(lifecycle.data, live, day) : lifecycle.data,
     rules: rules.data,
     provenance: { snapshot: snapshotLifecycle.checkedOn, published: lifecycle.state, rules: rules.state, live: live ? "used" : "unavailable" }
   };
 }
-function languageEntry(lifecycle, language, version) {
-  return lifecycle.languageVersions.versions[language]?.find((entry) => entry.version === version);
+function languageEntry(lifecycle, language, version, os) {
+  return lifecycle.languageVersions.versions[language]?.filter((entry) => entry.version === version && (!os || !entry.os || entry.os.includes(os))).sort((a, b) => (a.end ?? "9999").localeCompare(b.end ?? "9999"))[0];
+}
+function languageOf(stack) {
+  const name = stack?.trim().toLowerCase().replace(/-isolated$/, "");
+  return LANGUAGES.find((language) => language === name);
 }
 var TITLES = {
   dotnet: (version) => `.NET ${version.replace(/^net(coreapp)?/, "")}`,
@@ -871,22 +978,36 @@ var TITLES = {
   java: (version) => `Java ${version}`,
   powershell: (version) => `PowerShell ${version}`
 };
-function languageFinding(loaded, language, version, day, evidence) {
-  const entry = languageEntry(loaded.lifecycle, language, version);
-  const status = deadlineStatus(entry?.end, day, LANGUAGE_WARNING_DAYS);
-  if (!entry || !status) return void 0;
+function upgradeFix(language, recommendation) {
+  if (!recommendation) return `Update to a supported ${TITLES[language]("").trim()} version; run \`lifecycle --lang ${language}\` for the list.`;
+  if (recommendation.compatibility === "unknown") return "No compatible target could be verified from live Azure data. Verify the app OS and hosting plan before choosing a version.";
+  if (!recommendation.candidates.length) return "No newer supported target was found for this OS and hosting plan. Check whether a plan migration is needed.";
+  const targets = recommendation.candidates.map((candidate) => {
+    const reason = candidate.reason === "azure-default" ? "Azure's default" : "newest supported";
+    const worker = language === "dotnet" ? " isolated worker" : "";
+    return `${TITLES[language](candidate.version)}${worker} (${reason})`;
+  });
+  return `Move to ${targets.join(" or ")} on the app's OS and hosting plan.`;
+}
+function languageFinding(loaded, language, version, day, evidence2, target) {
+  const entry = languageEntry(loaded.lifecycle, language, version, target?.os);
+  if (!entry) return void 0;
+  const status = runtimeStatus(entry, day);
+  if (status === "supported" || status === "preview") return void 0;
   const title = TITLES[language](version);
-  return checkFinding({
+  const recommendation = target && recommendTarget(language, version, target, loaded.lifecycle.languageVersions.versions[language] ?? []);
+  const finding = checkFinding({
     code: `language.${language}.${version}`,
     status,
-    message: status === "unsupported" ? `${title} is out of support (ended ${entry.end}).` : `${title} support ends on ${entry.end}.`,
-    fix: `Update to a supported ${TITLES[language]("").trim()} version; run \`lifecycle --lang ${language}\` for the list.`,
+    message: status === "unsupported" ? `${title} is out of support (ended ${entry.end}).` : status === "deprecated" ? `${title} is marked deprecated by Azure.` : `${title} support ends on ${entry.end}.`,
+    fix: upgradeFix(language, recommendation),
     deadline: entry.end,
     source: loaded.lifecycle.languageVersions.source,
-    evidence
+    evidence: evidence2
   });
+  return { ...finding, ...recommendation };
 }
-function modelFinding(loaded, model, day, evidence) {
+function modelFinding(loaded, model, day, evidence2) {
   const entry = loaded.lifecycle.programmingModels[model];
   if (!entry) return void 0;
   return checkFinding({
@@ -896,17 +1017,47 @@ function modelFinding(loaded, model, day, evidence) {
     fix: "Plan the migration to the current programming model (see playbooks/migrate.md when available).",
     deadline: entry.end,
     source: entry.source,
-    evidence
+    evidence: evidence2
   });
 }
 
 // src/tools/app/checks/project.ts
-import { existsSync, lstatSync, readFileSync as readFileSync2, readdirSync, statSync } from "node:fs";
-import { dirname, join as join2, posix, relative, sep } from "node:path";
+import { existsSync, lstatSync } from "node:fs";
+import { dirname, join as join3, posix, relative as relative2, sep as sep2 } from "node:path";
+
+// src/tools/app/local/project-files.ts
+import { readFileSync as readFileSync2, readdirSync, statSync } from "node:fs";
+import { join as join2, relative, sep } from "node:path";
 var SKIP = /* @__PURE__ */ new Set([".git", "node_modules", "bin", "obj", ".venv", "venv", "__pycache__", ".azure", ".azure-functions", "dist", ".vs", ".vscode", "target"]);
+function walkProjectFiles(root, { maxDepth = Infinity, maxFiles = Infinity, include } = {}) {
+  const files = [];
+  const visit = (directory, depth) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (files.length >= maxFiles) break;
+      if (entry.isSymbolicLink()) continue;
+      const full = join2(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < maxDepth && !SKIP.has(entry.name)) visit(full, depth + 1);
+      } else if (entry.isFile() && (!include || include(entry.name))) {
+        files.push(relative(root, full).split(sep).join("/"));
+      }
+    }
+  };
+  visit(root, 0);
+  return files.sort();
+}
+function readSmallProjectFile(file) {
+  try {
+    if (statSync(file).size > 512 * 1024) return null;
+    return readFileSync2(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  } catch {
+    return null;
+  }
+}
+
+// src/tools/app/checks/project.ts
 var MAX_DEPTH = 4;
 var MAX_FILES = 2e3;
-var MAX_BYTES = 512 * 1024;
 var MAX_SOURCE_FILES = 300;
 var SOURCE_FILES = /\.(?:py|cs|fs|js|mjs|cjs|ts|java|ps1)$|(?:^|\/)function\.json$/;
 var DURABLE_SOURCE = "https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-task-hubs";
@@ -920,31 +1071,17 @@ var DURABLE_PATTERNS = [
 var BLUEPRINT = /^\s*(\w+)\s*=\s*(?:\w+\.)?(?:Blueprint|DFBlueprint)\s*\(/m;
 var REGISTER = /\.\s*register_(?:functions|blueprint)\s*\(/;
 var KNOWN_WORKERS = /^(?:dotnet|dotnet-isolated|java|python|node|powershell|native|custom)$/i;
-function walk(root) {
-  const files = [];
-  const visit = (directory, depth) => {
-    if (depth > MAX_DEPTH || files.length >= MAX_FILES) return;
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (files.length >= MAX_FILES) return;
-      if (entry.isSymbolicLink()) continue;
-      const full = join2(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (!SKIP.has(entry.name)) visit(full, depth + 1);
-      } else if (entry.isFile()) {
-        files.push(relative(root, full).split(sep).join("/"));
-      }
-    }
-  };
-  visit(root, 0);
-  return files.sort();
+var DOTNET_MIGRATION = "https://learn.microsoft.com/azure/azure-functions/migrate-dotnet-to-isolated-model";
+var APPLICATION_INSIGHTS_SETTING = "APPLICATIONINSIGHTS_CONNECTION_STRING";
+var EXECUTION_CONTEXT_ALIAS = /\b(global\s+)?using\s+ExecutionContext\s*=\s*(?:global::)?System\.Threading\.ExecutionContext\s*;/g;
+function maskText(text) {
+  return text.replace(/[^\n]/g, " ");
 }
-function readSmall(file) {
-  try {
-    if (statSync(file).size > MAX_BYTES) return null;
-    return readFileSync2(file, "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-  } catch {
-    return null;
-  }
+function csharpCode(text) {
+  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|("""+)[\s\S]*?\1|@"(?:[^"]|"")*"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, maskText);
+}
+function walk(root) {
+  return walkProjectFiles(root, { maxDepth: MAX_DEPTH, maxFiles: MAX_FILES });
 }
 function lineOf(text, index) {
   return index < 0 ? void 0 : text.slice(0, index).split("\n").length;
@@ -952,6 +1089,30 @@ function lineOf(text, index) {
 function lineMatching(text, pattern) {
   const match = pattern.exec(text);
   return match ? lineOf(text, match.index) : void 0;
+}
+function unaliasedExecutionContext(xml, sources) {
+  const projectAlias = [...xml.matchAll(/<Using\s+([^>]+)>/gi)].some(([, attributes]) => /\bInclude\s*=\s*(['"])System\.Threading\.ExecutionContext\1/i.test(attributes) && /\bAlias\s*=\s*(['"])ExecutionContext\1/i.test(attributes));
+  if (projectAlias) return;
+  let evidence2;
+  for (const { file, code } of sources) {
+    const aliases = [...code.matchAll(EXECUTION_CONTEXT_ALIAS)];
+    if (aliases.some((alias) => alias[1])) return;
+    if (aliases.length || evidence2) continue;
+    const line = lineMatching(code, /(?<!\.\s*)\bExecutionContext\b/);
+    if (line !== void 0) evidence2 = { file, line };
+  }
+  return evidence2;
+}
+function applicationInsightsSignal(file, xml, sources, settings) {
+  if (/<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])(?:Microsoft\.Azure\.Functions\.Worker\.(?:ApplicationInsights|OpenTelemetry)|Azure\.Monitor\.OpenTelemetry\.(?:AspNetCore|Exporter))\1/i.test(xml)) return;
+  if (sources.some(({ code }) => /\.\s*(?:UseAzureMonitor|UseFunctionsWorkerDefaults)\s*\(/.test(code))) return;
+  const packageRef = /<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.ApplicationInsights(?:\.[\w.-]+)?\1/i.exec(xml);
+  if (packageRef) return { file, line: lineOf(xml, packageRef.index) };
+  if (settings?.keys.includes(APPLICATION_INSIGHTS_SETTING)) return { file: settings.file, property: `Values.${APPLICATION_INSIGHTS_SETTING}` };
+  for (const source2 of sources) {
+    const line = lineMatching(source2.code, /\b(?:Microsoft\.ApplicationInsights|TelemetryClient|AddApplicationInsightsTelemetryWorkerService|ConfigureFunctionsApplicationInsights)\b/);
+    if (line !== void 0) return { file: source2.file, line };
+  }
 }
 function parseJson(text) {
   try {
@@ -1028,7 +1189,7 @@ function isIgnored(rules, file) {
 function gitRoot(start) {
   let current = start;
   for (; ; ) {
-    if (existsSync(join2(current, ".git"))) return current;
+    if (existsSync(join3(current, ".git"))) return current;
     const parent = dirname(current);
     if (parent === current) return null;
     current = parent;
@@ -1073,8 +1234,9 @@ var ProjectScan = class {
   findings = [];
   hosts = [];
   settingFiles = [];
+  isolatedProjects = /* @__PURE__ */ new Map();
   read(file) {
-    return readSmall(join2(this.root, file));
+    return readSmallProjectFile(join3(this.root, file));
   }
   named(name) {
     return this.files.filter((file) => posix.basename(file) === name);
@@ -1096,7 +1258,8 @@ var ProjectScan = class {
       this.findings.push(checkFinding({ code: "config.no-host-json", status: "problem", message: "No host.json was found; this folder does not look like an Azure Functions project.", fix: "Pass --dir with the Function App folder (the one with host.json).", evidence: [{ file: "." }] }));
     }
     for (const file of hostFiles) this.scanHost(file);
-    for (const file of this.files.filter((name) => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== "extensions.csproj")) this.scanCsproj(file);
+    const dotnetProjects = this.files.filter((name) => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== "extensions.csproj");
+    for (const file of dotnetProjects) this.scanCsproj(file);
     for (const file of this.named("package.json")) this.scanPackageJson(file);
     this.detectPython();
     for (const file of this.named("local.settings.json")) this.scanLocalSettings(file);
@@ -1106,6 +1269,7 @@ var ProjectScan = class {
     }
     this.secretFiles();
     const texts = this.sourceTexts();
+    this.dotnetMigration(dotnetProjects, texts);
     this.durable(texts);
     if (this.facts.language === "python") this.python(texts);
     this.go();
@@ -1150,8 +1314,9 @@ var ProjectScan = class {
     }));
   }
   scanCsproj(file) {
-    const text = this.read(file);
-    if (text === null) return;
+    const content = this.read(file);
+    if (content === null) return;
+    const text = content.replace(/<!--[\s\S]*?-->/g, maskText);
     this.facts.language ??= "dotnet";
     const frameworks = /<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/i.exec(text);
     if (frameworks) {
@@ -1177,13 +1342,61 @@ var ProjectScan = class {
         }));
       }
     }
-    const inProcess = /<PackageReference\s+Include="Microsoft\.NET\.Sdk\.Functions"/i.exec(text);
+    const inProcess = /<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.NET\.Sdk\.Functions\1/i.exec(text);
     if (inProcess) {
       this.facts.programmingModel = "dotnet-in-process";
       const finding = modelFinding(this.loaded, "dotnet-in-process", this.day, [{ file, line: lineOf(text, inProcess.index), value: "Microsoft.NET.Sdk.Functions" }]);
       if (finding) this.findings.push(finding);
-    } else if (/<PackageReference\s+Include="Microsoft\.Azure\.Functions\.Worker"/i.test(text)) {
+    } else if (/<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.Azure\.Functions\.Worker\1/i.test(text)) {
       this.facts.programmingModel = "dotnet-isolated";
+      this.isolatedProjects.set(file, text);
+    }
+  }
+  dotnetMigration(projects, texts) {
+    if (!this.isolatedProjects.size) return;
+    const directories = new Set(projects.map((file) => posix.dirname(file)));
+    const sourceByDirectory = /* @__PURE__ */ new Map();
+    for (const [file, text] of texts) {
+      if (!file.endsWith(".cs")) continue;
+      let directory = posix.dirname(file);
+      while (directory !== "." && !directories.has(directory)) directory = posix.dirname(directory);
+      const sources = sourceByDirectory.get(directory) ?? [];
+      sources.push({ file, code: csharpCode(text) });
+      sourceByDirectory.set(directory, sources);
+    }
+    for (const [file, xml] of this.isolatedProjects) {
+      const directory = posix.dirname(file);
+      const sources = sourceByDirectory.get(directory) ?? [];
+      const settings = this.settingFiles.find((entry) => posix.dirname(entry.file) === directory);
+      const worker = settings?.workerRuntime;
+      if (settings && worker && worker !== "dotnet-isolated") {
+        this.findings.push(checkFinding({
+          code: "dotnet.isolated-worker-runtime",
+          status: "problem",
+          message: "The project references Microsoft.Azure.Functions.Worker, but local FUNCTIONS_WORKER_RUNTIME is not dotnet-isolated.",
+          fix: "Set Values.FUNCTIONS_WORKER_RUNTIME to dotnet-isolated in local.settings.json.",
+          source: `${DOTNET_MIGRATION}#local-settings-json-file`,
+          evidence: [{ file: settings.file, property: "Values.FUNCTIONS_WORKER_RUNTIME", value: worker }]
+        }));
+      }
+      const context = unaliasedExecutionContext(xml, sources);
+      if (context) this.findings.push(checkFinding({
+        code: "dotnet.isolated-execution-context",
+        status: "recommended",
+        message: "Isolated worker code uses unqualified ExecutionContext without an explicit threading alias.",
+        fix: "Review what the code needs. If it means System.Threading.ExecutionContext, qualify it or use the alias shown in the migration guide. Do not use the threading type as a substitute for invocation context.",
+        source: `${DOTNET_MIGRATION}#project-file`,
+        evidence: [context]
+      }));
+      const telemetry = applicationInsightsSignal(file, xml, sources, settings);
+      if (telemetry) this.findings.push(checkFinding({
+        code: "dotnet.isolated-application-insights",
+        status: "recommended",
+        message: "The isolated app has Application Insights indicators but does not reference Microsoft.Azure.Functions.Worker.ApplicationInsights.",
+        fix: "Decide whether to add Microsoft.Azure.Functions.Worker.ApplicationInsights and register direct telemetry (AddApplicationInsightsTelemetryWorkerService and ConfigureFunctionsApplicationInsights), or record that host-only telemetry (relay through the Functions host) is intended.",
+        source: "https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide#application-insights",
+        evidence: [telemetry]
+      }));
     }
   }
   scanPackageJson(file) {
@@ -1235,9 +1448,10 @@ var ProjectScan = class {
     if (!values || typeof values !== "object") return;
     const keys = Object.keys(values).sort();
     this.facts.localSettingKeys = keys;
-    this.settingFiles.push({ file, keys });
     const raw = typeof values.FUNCTIONS_WORKER_RUNTIME === "string" ? values.FUNCTIONS_WORKER_RUNTIME.trim() : "";
-    this.facts.workerRuntime = raw ? KNOWN_WORKERS.test(raw) ? raw.toLowerCase() : "other" : null;
+    const workerRuntime = raw ? KNOWN_WORKERS.test(raw) ? raw.toLowerCase() : "other" : null;
+    this.settingFiles.push({ file, keys, workerRuntime });
+    this.facts.workerRuntime = workerRuntime;
     if (!keys.includes("AzureWebJobsStorage") && !keys.some((key) => key.startsWith("AzureWebJobsStorage__"))) {
       this.findings.push(checkFinding({
         code: "config.storage-missing",
@@ -1256,7 +1470,7 @@ var ProjectScan = class {
         evidence: [{ file, property: "Values.FUNCTIONS_WORKER_RUNTIME" }]
       }));
     }
-    if (raw.toLowerCase() === "dotnet" && this.facts.programmingModel !== "dotnet-in-process") {
+    if (workerRuntime === "dotnet" && !this.isolatedProjects.size && this.facts.programmingModel !== "dotnet-in-process") {
       this.facts.programmingModel = "dotnet-in-process";
       const finding = modelFinding(this.loaded, "dotnet-in-process", this.day, [{ file, property: "Values.FUNCTIONS_WORKER_RUNTIME", value: "dotnet" }]);
       if (finding) this.findings.push(finding);
@@ -1293,10 +1507,10 @@ var ProjectScan = class {
     if (!secrets.length) return;
     const repository = gitRoot(this.root);
     if (!repository) return;
-    const prefix = relative(repository, this.root).split(sep).join("/");
+    const prefix = relative2(repository, this.root).split(sep2).join("/");
     const inRepo = (file) => prefix ? `${prefix}/${file}` : file;
     const rules = [];
-    const exclude = readSmall(join2(repository, ".git", "info", "exclude"));
+    const exclude = readSmallProjectFile(join3(repository, ".git", "info", "exclude"));
     if (exclude) rules.push(...parseGitignore(exclude, ""));
     const folders = /* @__PURE__ */ new Set([""]);
     for (const file of secrets) {
@@ -1304,7 +1518,7 @@ var ProjectScan = class {
       for (let depth = 1; depth < parts.length; depth += 1) folders.add(parts.slice(0, depth).join("/"));
     }
     for (const folder of [...folders].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))) {
-      const text = readSmall(join2(repository, folder, ".gitignore"));
+      const text = readSmallProjectFile(join3(repository, folder, ".gitignore"));
       if (text) rules.push(...parseGitignore(text, folder));
     }
     for (const file of secrets.filter((name) => !isIgnored(rules, inRepo(name)))) {
@@ -1390,7 +1604,7 @@ var ProjectScan = class {
           }));
         }
       }
-      const present = python.deployExclusions.filter((item) => existsSync(join2(this.root, base, item)));
+      const present = python.deployExclusions.filter((item) => existsSync(join3(this.root, base, item)));
       if (!present.length) continue;
       const ignoreFile = at(".funcignore");
       const ignore = this.files.includes(ignoreFile) ? this.read(ignoreFile) : null;
@@ -1457,13 +1671,7 @@ function scanProject(root, loaded, day) {
 
 // src/tools/app/checks/app.ts
 function planKind(site, plan) {
-  if (site.properties.managedEnvironmentId) return "container-apps";
-  const sku = plan?.sku?.name ?? "";
-  const tier = plan?.sku?.tier ?? site.properties.sku ?? "";
-  if (site.properties.functionAppConfig || sku === "FC1" || tier === "FlexConsumption") return "flex-consumption";
-  if (sku === "Y1" || tier === "Dynamic") return /linux/i.test(site.kind ?? "") ? "linux-consumption" : "windows-consumption";
-  if (/^EP/i.test(sku) || tier === "ElasticPremium") return "premium";
-  return "dedicated";
+  return knownPlanKind(site, plan) ?? "dedicated";
 }
 function runFromPackage(value) {
   const text = value?.trim();
@@ -1471,10 +1679,6 @@ function runFromPackage(value) {
   if (text === "0") return "zero";
   if (text === "1") return "one";
   return /^https:\/\//i.test(text) ? "url" : "other";
-}
-function languageOf(stack) {
-  const name = stack?.toLowerCase().replace(/-isolated$/, "");
-  return LANGUAGES.find((language) => language === name);
 }
 function customRules(rules) {
   return (rules ?? []).filter((rule) => !(rule.ipAddress?.toLowerCase() === "any" && rule.action?.toLowerCase() === "allow")).length;
@@ -1538,7 +1742,13 @@ function checkApp(documents, loaded, day) {
   const worker = settings.FUNCTIONS_WORKER_RUNTIME?.trim().toLowerCase();
   const facts = { hostingPlan: kind, runtime: { language: language ?? runtime.stack, version }, extensionVersion: extension, state: site.properties.state, functionCount: documents.functions?.length };
   const findings = [];
-  const container = /^DOCKER\|/i.test(config.properties.linuxFxVersion ?? "") || /container/i.test(site.kind ?? "");
+  const { linuxFxVersion, netFrameworkVersion } = config.properties;
+  const container = /^DOCKER\|/i.test(linuxFxVersion ?? "") || /container/i.test(site.kind ?? "");
+  if (worker === "dotnet" || worker === "dotnet-isolated") facts.workerRuntime = worker;
+  if (language === "dotnet" || facts.workerRuntime) {
+    if (linuxFxVersion && /^dotnet(?:-isolated)?\|\d+(?:\.\d+)*$/i.test(linuxFxVersion)) facts.linuxFxVersion = linuxFxVersion;
+    if (netFrameworkVersion && /^v?\d+(?:\.\d+)*$/i.test(netFrameworkVersion)) facts.netFrameworkVersion = netFrameworkVersion;
+  }
   if (site.properties.state && site.properties.state !== "Running") {
     findings.push(checkFinding({ code: "health.not-running", status: "problem", message: `The app state is ${site.properties.state}.`, fix: "Start the app if it should serve traffic (`app start`).", evidence: [{ property: "properties.state", value: site.properties.state }] }));
   }
@@ -1562,7 +1772,19 @@ function checkApp(documents, loaded, day) {
       findings.push(checkFinding({ code: "runtime.extension-pinned", status: "recommended", message: `FUNCTIONS_EXTENSION_VERSION is pinned to ${extension}, so the app misses runtime fixes.`, fix: "Set FUNCTIONS_EXTENSION_VERSION to ~4 unless a pin is needed for a known regression.", source: lifecycle.hostVersions["~3"]?.source ?? null, evidence: [{ property: "FUNCTIONS_EXTENSION_VERSION", value: extension }] }));
     }
   }
-  if (worker === "dotnet") {
+  const explicitStack = runtimeOf(site, config, {}).stack?.toLowerCase();
+  if (explicitStack === "dotnet-isolated" && worker && worker !== explicitStack && KNOWN_WORKERS.test(worker)) {
+    facts.programmingModel = "dotnet-isolated";
+    const stackEvidence = site.properties.functionAppConfig?.runtime?.name ? { property: "functionAppConfig.runtime.name", value: "dotnet-isolated" } : linuxFxVersion ? { property: "siteConfig.linuxFxVersion", value: linuxFxVersion } : { property: "siteConfig.windowsFxVersion", value: config.properties.windowsFxVersion };
+    findings.push(checkFinding({
+      code: "dotnet.isolated-worker-runtime",
+      status: kind === "flex-consumption" ? "recommended" : "problem",
+      message: `The Azure stack says .NET isolated, but the FUNCTIONS_WORKER_RUNTIME app setting is ${worker}.`,
+      fix: kind === "flex-consumption" ? "Verify the deployed code matches functionAppConfig.runtime; Flex Consumption uses that stack rather than FUNCTIONS_WORKER_RUNTIME." : "Verify the deployed code is isolated, then follow the migration guide to coordinate the app setting change with the isolated deployment.",
+      source: kind === "flex-consumption" ? "https://learn.microsoft.com/azure/azure-functions/functions-app-settings#flex-consumption-plan-deprecations" : "https://learn.microsoft.com/azure/azure-functions/migrate-dotnet-to-isolated-model#before-you-publish-your-migrated-project",
+      evidence: [{ property: "FUNCTIONS_WORKER_RUNTIME", value: worker }, stackEvidence]
+    }));
+  } else if (worker === "dotnet") {
     facts.programmingModel = "dotnet-in-process";
     const finding = modelFinding(loaded, "dotnet-in-process", day, [{ property: "FUNCTIONS_WORKER_RUNTIME", value: "dotnet" }]);
     if (finding) findings.push(finding);
@@ -1570,7 +1792,10 @@ function checkApp(documents, loaded, day) {
     facts.programmingModel = "dotnet-isolated";
   }
   if (language && version) {
-    const finding = languageFinding(loaded, language, version, day, [{ property: "runtime", value: `${runtime.stack}|${runtime.version ?? ""}` }]);
+    const finding = languageFinding(loaded, language, version, day, [{ property: "runtime", value: `${runtime.stack}|${runtime.version ?? ""}` }], {
+      os: appOs(site),
+      plan: knownPlanKind(site, plan)
+    });
     if (finding) findings.push(finding);
   }
   if (kind === "linux-consumption") {
@@ -1610,7 +1835,7 @@ function checkApp(documents, loaded, day) {
 
 // src/tools/app/docs.ts
 import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3, statSync as statSync2 } from "node:fs";
-import { join as join3, relative as relative2 } from "node:path";
+import { join as join4, relative as relative3 } from "node:path";
 function slugify(title) {
   return title.toLowerCase().replace(/^\d+[a-z]?\.\s*/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
@@ -1650,10 +1875,10 @@ function loadDocs(root) {
   const files = [];
   const walk2 = (dir) => {
     for (const entry of readdirSync2(dir).sort()) {
-      const full = join3(dir, entry);
+      const full = join4(dir, entry);
       if (statSync2(full).isDirectory()) walk2(full);
       else if (entry.endsWith(".md")) {
-        const id = relative2(root, full).replaceAll("\\", "/").replace(/\.md$/, "").toLowerCase();
+        const id = relative3(root, full).replaceAll("\\", "/").replace(/\.md$/, "").toLowerCase();
         files.push(parseDoc(id, readFileSync3(full, "utf-8")));
       }
     }
@@ -1707,9 +1932,10 @@ function snippet(content, terms) {
 }
 
 // src/tools/app/commands/check.ts
-var OFFLINE_NOTE = "--offline uses only the bundled snapshot; otherwise a newer published copy and live functionAppStacks dates are used (data.provenance says which).";
+var OFFLINE_NOTE = "--offline uses only the bundled lifecycle snapshot; otherwise a newer published copy and live functionAppStacks metadata are used (see data.provenance).";
 var METRIC_ALERTS_API_VERSION = "2018-03-01";
 var LOG_ALERTS_API_VERSION = "2023-12-01";
+var MAX_INVENTORY_CONFIG_READS = 20;
 var LANGUAGE_SECTIONS = {
   dotnet: "c-net",
   node: "node-js-typescript",
@@ -1745,10 +1971,10 @@ function writeReviewChecklist(referencesDir2, scan) {
     return doc.content;
   }).join("\n\n---\n\n") + "\n";
   const hash = createHash("sha256").update(scan.facts.projectPath).digest("hex").slice(0, 24);
-  const file = join4(tmpdir(), `azure-functions-review-${hash}.md`);
-  const staging = mkdtempSync(join4(tmpdir(), "azure-functions-review-"));
+  const file = join5(tmpdir(), `azure-functions-review-${hash}.md`);
+  const staging = mkdtempSync(join5(tmpdir(), "azure-functions-review-"));
   try {
-    const pending = join4(staging, "checklist.md");
+    const pending = join5(staging, "checklist.md");
     writeFileSync(pending, content, { encoding: "utf8", mode: 384 });
     renameSync(pending, file);
   } finally {
@@ -1766,24 +1992,81 @@ async function languages(args, context) {
   const result3 = {};
   for (const language of filter ? [filter] : LANGUAGES) {
     result3[language] = (loaded.lifecycle.languageVersions.versions[language] ?? []).map((entry) => ({
-      version: entry.version,
-      end: entry.end,
-      status: deadlineStatus(entry.end, day, LANGUAGE_WARNING_DAYS) ?? "supported",
-      ...entry.preview ? { preview: true } : {}
+      ...entry,
+      status: runtimeStatus(entry, day)
     }));
   }
   return { loaded, result: result3, day };
 }
+async function inventory(resourceGroup, args, context) {
+  let subscription = stringFlag(args, "subscription");
+  validateScope({ resourceGroup, subscription });
+  if (!subscription) {
+    const account = await context.run("az", ["account", "show", "--query", "id", "--output", "tsv"]);
+    subscription = account.ok ? account.stdout.trim() : "";
+    if (!subscription) throw new ToolError(EXIT.precheck, "No active Azure CLI subscription. Run `az login` or pass --subscription <id>.");
+    validateScope({ subscription });
+  }
+  const path = `/subscriptions/${subscription}/resourceGroups/${encodeURIComponent(resourceGroup)}/providers/Microsoft.Web/sites`;
+  const [sites, loaded] = await Promise.all([
+    armList(context.client, path, WEB_API_VERSION),
+    loadLifecycle(context, boolFlag(args, "offline"))
+  ]);
+  const day = today(context.now());
+  let configReads = 0;
+  const apps = await Promise.all(sites.filter((site) => site.kind?.toLowerCase().split(",").includes("functionapp")).map(async (site) => {
+    const os = appOs(site);
+    const plan = knownPlanKind(site);
+    let runtime = runtimeOf(site, { properties: site.properties.siteConfig ?? {} }, {});
+    if ((!runtime.stack || !runtime.version) && plan !== "flex-consumption" && configReads < MAX_INVENTORY_CONFIG_READS) {
+      const target = parseAppId(site.id ?? "");
+      if (target && !target.slot && target.subscriptionId.toLowerCase() === subscription.toLowerCase() && target.resourceGroup.toLowerCase() === resourceGroup.toLowerCase()) {
+        configReads += 1;
+        const config = await tryRead(() => context.client.arm("GET", `${target.siteId}/config/web`, WEB_API_VERSION));
+        if (config?.properties) {
+          const configured = runtimeOf(site, config, {});
+          if (configured.stack) runtime = configured;
+        }
+      }
+    }
+    const language = languageOf(runtime.stack);
+    const version = language ? normalizeVersion(language, runtime.version) : null;
+    const entry = language && version ? languageEntry(loaded.lifecycle, language, version, os) : void 0;
+    const recommendation = language && version ? recommendTarget(language, version, { os, plan }, loaded.lifecycle.languageVersions.versions[language] ?? []) : { compatibility: "unknown", candidates: [] };
+    return {
+      name: site.name,
+      language: language ?? runtime.stack ?? null,
+      version,
+      os: os ?? null,
+      plan: plan ?? null,
+      status: entry ? runtimeStatus(entry, day) : "unknown",
+      end: entry?.end ?? null,
+      ...recommendation
+    };
+  }));
+  return {
+    summary: `${apps.length} Function App(s) in ${resourceGroup}; ${apps.filter((app) => app.status === "unsupported").length} out of support, ${apps.filter((app) => app.status === "eol-scheduled").length} ending within ${LANGUAGE_WARNING_DAYS} days, ${apps.filter((app) => app.status === "unknown").length} unknown.`,
+    data: { resourceGroup, provenance: loaded.provenance, apps },
+    next: apps.some((app) => app.status === "unknown") ? ["Use `check app --app <name>` for apps whose runtime or support status could not be determined from the available configuration."] : []
+  };
+}
 var checkCommands = [
   {
     name: "lifecycle",
-    usage: "lifecycle [--lang <dotnet|node|python|java|powershell>] [--offline]",
-    description: "Support dates and status for languages, programming models, host versions, extension bundles, and hosting plans.",
+    usage: "lifecycle [--lang <dotnet|node|python|java|powershell> | --resource-group <rg> [--subscription <id>]] [--offline]",
+    description: "List lifecycle data, or inventory a resource group\u2019s Function App runtimes and supported upgrade targets.",
     details: [
-      'Status is "unsupported" after the end date, "eol-scheduled" within 365 days of it, else "supported". A null end means no confirmed date.',
+      'Status is "unsupported" on or after the end date, "eol-scheduled" within 365 days of it, or "deprecated", "preview", or "supported". A null end means no confirmed date.',
+      "With --resource-group, inventory uses the Azure CLI active subscription unless --subscription is passed. Missing runtime data is reported as unknown.",
       OFFLINE_NOTE
     ],
     async handler(args, context) {
+      const resourceGroup = stringFlag(args, "resource-group");
+      if (resourceGroup !== void 0) {
+        if (stringFlag(args, "lang") !== void 0) throw new ToolError(EXIT.usage, "Use either --lang or --resource-group, not both.");
+        return inventory(resourceGroup, args, context);
+      }
+      if (stringFlag(args, "subscription") !== void 0) throw new ToolError(EXIT.usage, "--subscription requires --resource-group.");
       const { loaded, result: result3, day } = await languages(args, context);
       const { lifecycle } = loaded;
       return {
@@ -1833,8 +2116,9 @@ var checkCommands = [
     usage: "check app --app <name|id> [--offline]",
     description: "Check a deployed Function App with deterministic rules: lifecycle, health, deprecated settings, security exposure, monitoring and alerts, and deployment.",
     details: [
-      "Read-only. Reads the site, its config, setting names, the plan, the functions list, basic auth policies, authentication (EasyAuth) state, and alert rules; never returns setting values.",
+      "Read-only. Reads the site, its config, the plan, the functions list, basic auth policies, authentication (EasyAuth) state, and alert rules. Reports only recognized non-secret setting values.",
       "data.facts.access summarizes exposure (public network access, IP restriction counts, EasyAuth, basic auth); null means it could not be read.",
+      "For .NET apps, data.facts includes the recognized worker runtime and .NET stack settings when available.",
       OFFLINE_NOTE
     ],
     async handler(args, context) {
@@ -1967,9 +2251,21 @@ function secondsOf(status) {
 }
 
 // src/tools/app/checks/storage.ts
+function connectionStorageAccount(value) {
+  return /(?:^|;)\s*AccountName\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+}
+function validStorageAccount(name) {
+  return name !== void 0 && /^[a-z0-9]{3,24}$/.test(name);
+}
+async function resolveStorageIds(client, names) {
+  const valid = [...new Set(names.filter(validStorageAccount))];
+  if (!valid.length) return /* @__PURE__ */ new Map();
+  const rows = await queryGraph(client, `resources | where type =~ 'microsoft.storage/storageaccounts' and name in~ (${valid.map((name) => `'${name}'`).join(", ")}) | project id, name`);
+  return new Map(rows.map(({ name, id }) => [name.toLowerCase(), id]));
+}
 function parseStorageConnections(settings) {
   return Object.entries(settings).flatMap(([setting, value]) => {
-    const account = /(?:^|;)\s*AccountName\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
+    const account = connectionStorageAccount(value);
     const key = /(?:^|;)\s*AccountKey\s*=\s*([^;]+)/i.exec(value)?.[1].trim();
     return account && key ? [{ setting, account, key }] : [];
   });
@@ -1977,16 +2273,12 @@ function parseStorageConnections(settings) {
 async function checkStorageKeys(client, connections) {
   const accounts = [...new Set(connections.map((connection) => connection.account.toLowerCase()))];
   if (!accounts.length) return [];
-  const valid = accounts.filter((name) => /^[a-z0-9]{3,24}$/.test(name));
-  const ids = /* @__PURE__ */ new Map();
+  let ids = /* @__PURE__ */ new Map();
   let graphReadable = true;
-  if (valid.length) {
-    try {
-      const rows = await queryGraph(client, `resources | where type =~ 'microsoft.storage/storageaccounts' and name in (${valid.map((name) => `'${name}'`).join(", ")}) | project id, name`);
-      for (const { id, name } of rows) ids.set(name.toLowerCase(), id);
-    } catch {
-      graphReadable = false;
-    }
+  try {
+    ids = await resolveStorageIds(client, accounts);
+  } catch {
+    graphReadable = false;
   }
   const keys = new Map(await Promise.all([...ids].map(async ([name, id]) => {
     try {
@@ -2896,12 +3188,12 @@ var deleteCommands = [
 // src/tools/app/commands/deploy.ts
 import { createHash as createHash3 } from "node:crypto";
 import { existsSync as existsSync6, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync2, readdirSync as readdirSync5, readFileSync as readFileSync6, rmSync as rmSync2, unlinkSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { join as join7, resolve as resolve3 } from "node:path";
+import { tmpdir as tmpdir3 } from "node:os";
+import { join as join9, resolve as resolve3 } from "node:path";
 
 // src/tools/app/project.ts
 import { existsSync as existsSync3, readdirSync as readdirSync3, readFileSync as readFileSync4 } from "node:fs";
-import { join as join5 } from "node:path";
+import { join as join6 } from "node:path";
 var RUNTIME_LANGUAGE = {
   python: "python",
   node: "node",
@@ -2936,7 +3228,7 @@ function readJson(path) {
 function detectProject(dir) {
   const info = { dir, functionsProject: false, evidence: [] };
   if (!existsSync3(dir)) return info;
-  const host = existsSync3(join5(dir, "host.json")) ? readJson(join5(dir, "host.json")) ?? {} : void 0;
+  const host = existsSync3(join6(dir, "host.json")) ? readJson(join6(dir, "host.json")) ?? {} : void 0;
   if (host) {
     info.functionsProject = true;
     info.evidence.push("host.json");
@@ -2945,7 +3237,7 @@ function detectProject(dir) {
       return info;
     }
   }
-  const values = readJson(join5(dir, "local.settings.json"))?.Values;
+  const values = readJson(join6(dir, "local.settings.json"))?.Values;
   const runtime = typeof values?.FUNCTIONS_WORKER_RUNTIME === "string" ? values.FUNCTIONS_WORKER_RUNTIME.toLowerCase() : void 0;
   if (runtime) {
     info.workerRuntime = runtime;
@@ -2967,7 +3259,7 @@ function detectProject(dir) {
   }
   return info;
 }
-function compareVersions(a, b) {
+function compareVersions2(a, b) {
   const left = a.split(".").map((part) => Number.parseInt(part, 10) || 0);
   const right = b.split(".").map((part) => Number.parseInt(part, 10) || 0);
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
@@ -3026,9 +3318,9 @@ function filterZip(zip, entries, keep) {
     if (flags & 8) length += zip.readUInt32LE(start + length) === DESCRIPTOR_SIGNATURE ? 16 : 12;
     if (start + length > zip.length) fail(`${entry.name} runs past the end of the archive.`);
     locals.push(zip.subarray(start, start + length));
-    const record = Buffer.from(entry.record);
-    record.writeUInt32LE(offset, 42);
-    records.push(record);
+    const record2 = Buffer.from(entry.record);
+    record2.writeUInt32LE(offset, 42);
+    records.push(record2);
     offset += length;
   }
   const directory = Buffer.concat(records);
@@ -3044,7 +3336,8 @@ function filterZip(zip, entries, keep) {
 // src/tools/app/commands/local.ts
 import { createHash as createHash2 } from "node:crypto";
 import { existsSync as existsSync5, mkdirSync, readdirSync as readdirSync4, readFileSync as readFileSync5, statSync as statSync3, writeFileSync as writeFileSync2 } from "node:fs";
-import { extname, join as join6, resolve as resolve2 } from "node:path";
+import { tmpdir as tmpdir2 } from "node:os";
+import { extname, join as join8, resolve as resolve2 } from "node:path";
 
 // src/tools/app/local/exec.ts
 import { spawn, spawnSync } from "node:child_process";
@@ -3086,15 +3379,15 @@ function buildInvocation(file, args, platform) {
   return { file: "cmd.exe", args: ["/d", "/s", "/c", `"${[`"${file}"`, ...quoted].join(" ")}"`], verbatim: true };
 }
 function createRunner(environment, platform) {
-  return (command, args, options = {}) => new Promise((resolve7) => {
+  return (command, args, options = {}) => new Promise((resolve8) => {
     const env = options.env ?? environment;
     const file = resolveExecutable(command, platform, env);
-    if (!file) return resolve7({ code: null, stdout: "", stderr: "", notFound: true, timedOut: false });
+    if (!file) return resolve8({ code: null, stdout: "", stderr: "", notFound: true, timedOut: false });
     let invocation;
     try {
       invocation = buildInvocation(file, args, platform);
     } catch (error) {
-      return resolve7({ code: null, stdout: "", stderr: error.message, notFound: false, timedOut: false });
+      return resolve8({ code: null, stdout: "", stderr: error.message, notFound: false, timedOut: false });
     }
     const child = spawn(invocation.file, invocation.args, {
       cwd: options.cwd,
@@ -3118,11 +3411,11 @@ function createRunner(environment, platform) {
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve7({ code: null, stdout, stderr: stderr || error.message, notFound: false, timedOut });
+      resolve8({ code: null, stdout, stderr: stderr || error.message, notFound: false, timedOut });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve7({ code: timedOut ? null : code, stdout, stderr, notFound: false, timedOut });
+      resolve8({ code: timedOut ? null : code, stdout, stderr, notFound: false, timedOut });
     });
   });
 }
@@ -3148,16 +3441,16 @@ function createStarter(environment, platform) {
     };
     child.stdout.on("data", append);
     child.stderr.on("data", append);
-    const exited = new Promise((resolve7) => {
+    const exited = new Promise((resolve8) => {
       child.on("exit", (code) => {
         exit = code;
-        resolve7();
+        resolve8();
       });
       child.on("error", (error) => {
         output += `
 ${error.message}`;
         exit = null;
-        resolve7();
+        resolve8();
       });
     });
     const closePipes = () => {
@@ -3190,8 +3483,8 @@ ${error.message}`;
   };
 }
 function delay(ms) {
-  return new Promise((resolve7) => {
-    setTimeout(resolve7, ms).unref();
+  return new Promise((resolve8) => {
+    setTimeout(resolve8, ms).unref();
   });
 }
 function signalGroup(pid, signal) {
@@ -3207,7 +3500,7 @@ var loopbackRequest = (url, options = {}) => new Promise((resolvePromise) => {
   if (target.protocol !== "http:") return resolvePromise(null);
   const timeoutMs = options.timeoutMs ?? 1e4;
   let settled = false;
-  const resolve7 = (value) => {
+  const resolve8 = (value) => {
     if (settled) return;
     settled = true;
     clearTimeout(deadline);
@@ -3233,27 +3526,27 @@ var loopbackRequest = (url, options = {}) => new Promise((resolvePromise) => {
       for (const [name, value] of Object.entries(response.headers)) {
         if (value !== void 0) headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
       }
-      resolve7({ status: response.statusCode ?? 0, headers, body: text });
+      resolve8({ status: response.statusCode ?? 0, headers, body: text });
     });
-    response.on("error", () => resolve7(null));
-    response.on("close", () => resolve7(null));
+    response.on("error", () => resolve8(null));
+    response.on("close", () => resolve8(null));
   });
   const deadline = setTimeout(() => {
     outgoing.destroy();
-    resolve7(null);
+    resolve8(null);
   }, timeoutMs);
   deadline.unref();
   outgoing.on("timeout", () => outgoing.destroy());
-  outgoing.on("error", () => resolve7(null));
+  outgoing.on("error", () => resolve8(null));
   if (body !== void 0) outgoing.write(body);
   outgoing.end();
 });
 function portInUse(port) {
-  return new Promise((resolve7) => {
+  return new Promise((resolve8) => {
     const socket = createConnection({ host: "127.0.0.1", port });
     const finish = (inUse) => {
       socket.destroy();
-      resolve7(inUse);
+      resolve8(inUse);
     };
     socket.setTimeout(1e3, () => finish(false));
     socket.once("connect", () => finish(true));
@@ -3261,13 +3554,13 @@ function portInUse(port) {
   });
 }
 function freePort() {
-  return new Promise((resolve7, reject) => {
+  return new Promise((resolve8, reject) => {
     const server = createServer();
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => port ? resolve7(port) : reject(new Error("No free port was found.")));
+      server.close(() => port ? resolve8(port) : reject(new Error("No free port was found.")));
     });
   });
 }
@@ -3285,6 +3578,460 @@ function createLocalDeps(environment = process.env, platform = process.platform)
 function withPath(env, platform, folders) {
   const key = platform === "win32" && env.PATH === void 0 && env.Path !== void 0 ? "Path" : "PATH";
   return { ...env, [key]: [...folders, env[key] ?? ""].filter(Boolean).join(platform === "win32" ? ";" : ":") };
+}
+
+// src/tools/app/local/migration-scan.ts
+import { join as join7, posix as posix3 } from "node:path";
+
+// src/tools/app/local/migration-code.ts
+function emptyCodeInventory() {
+  return {
+    functionNameAttributes: evidence(),
+    startup: evidence(),
+    loggerParameters: evidence(),
+    asyncCollectors: evidence(),
+    binders: evidence(),
+    executionContext: evidence(),
+    newtonsoftAttributes: evidence(),
+    outputParameters: evidence(),
+    httpTriggers: evidence(),
+    timerTriggers: evidence(),
+    bindingAttributes: evidence(),
+    durableApis: evidence(),
+    webJobsImports: evidence()
+  };
+}
+var SAMPLE_LIMIT = 10;
+function evidence() {
+  return { count: 0, samples: [] };
+}
+function record(entry, location) {
+  entry.count++;
+  if (entry.samples.length < SAMPLE_LIMIT) entry.samples.push(location);
+}
+function maskSource(source2) {
+  const starts = /\/\/|\/\*|"{3,}|@"|"|'/g;
+  const literal = /@"(?:""|[^"])*"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])+'/y;
+  const chunks = [];
+  let cursor = 0;
+  for (let match = starts.exec(source2); match; match = starts.exec(source2)) {
+    const token = match[0];
+    let end;
+    if (token === "//" || token === "/*" || token.length >= 3) {
+      const delimiter2 = token === "//" ? "\n" : token === "/*" ? "*/" : token;
+      const close = source2.indexOf(delimiter2, starts.lastIndex);
+      end = close < 0 ? source2.length : close + delimiter2.length;
+    } else {
+      literal.lastIndex = match.index;
+      end = literal.test(source2) ? literal.lastIndex : starts.lastIndex;
+    }
+    chunks.push(source2.slice(cursor, match.index), source2.slice(match.index, end).replace(/[^\n]/g, " "));
+    cursor = end;
+    starts.lastIndex = end;
+  }
+  chunks.push(source2.slice(cursor));
+  return chunks.join("");
+}
+function closeParen(source2, open) {
+  let depth = 1;
+  for (let i = open + 1; i < source2.length; i++) {
+    if (source2[i] === "(") depth++;
+    if (source2[i] === ")" && --depth === 0) return i;
+  }
+  return -1;
+}
+function readAttributes(source2, start) {
+  const items = [];
+  let cursor = start + 1;
+  const head = /\s*(?:(?:assembly|module|return|method|field|property|param|type|event|typevar)\s*:\s*)?((?:(?:\w+\s*::|\w+\s*\.)\s*)*@?\w+)\s*/y;
+  while (cursor < source2.length) {
+    head.lastIndex = cursor;
+    const match = head.exec(source2);
+    if (!match) return void 0;
+    const name = match[1].match(/\w+$/)?.[0].replace(/Attribute$/, "") ?? "";
+    cursor = head.lastIndex;
+    let args = "";
+    if (source2[cursor] === "(") {
+      const end = closeParen(source2, cursor);
+      if (end < 0) return void 0;
+      args = source2.slice(cursor + 1, end);
+      cursor = end + 1;
+    }
+    items.push({ name, index: match.index + match[0].indexOf(match[1]), args });
+    const separator = /\s*([,\]])/y;
+    separator.lastIndex = cursor;
+    const next = separator.exec(source2);
+    if (!next) return void 0;
+    cursor = separator.lastIndex;
+    if (next[1] === "]") return { items, end: cursor };
+  }
+  return void 0;
+}
+function parametersAfter(source2, start) {
+  const tail3 = /\s*/y;
+  let cursor = start;
+  do {
+    tail3.lastIndex = cursor;
+    cursor = tail3.exec(source2) ? tail3.lastIndex : cursor;
+    if (source2[cursor] !== "[") break;
+    const group = readAttributes(source2, cursor);
+    if (!group) return void 0;
+    cursor = group.end;
+  } while (cursor < source2.length);
+  const signature = /[^([{;=]*\w\s*(?:<[^<>]*>\s*)?\(/y;
+  signature.lastIndex = cursor;
+  if (!signature.test(source2)) return void 0;
+  const open = signature.lastIndex - 1;
+  const end = closeParen(source2, open);
+  return end < 0 ? void 0 : { text: source2.slice(open + 1, end), offset: open + 1 };
+}
+function summarizeStartup(code, startup) {
+  const declared = new Set(startup.declarations.map((at) => at.class));
+  for (const at of startup.declarations) record(code.startup, at);
+  const registered = /* @__PURE__ */ new Set();
+  for (const at of startup.registrations) {
+    if (declared.has(at.class.split(".").at(-1) ?? at.class) || registered.has(at.class)) continue;
+    registered.add(at.class);
+    record(code.startup, at);
+  }
+}
+function locateMigrationCode(file, source2, code, startup) {
+  const text = maskSource(source2);
+  const newlines = [...text.matchAll(/\n/g)].map((match) => match.index);
+  function location(index) {
+    let low = 0;
+    let high = newlines.length;
+    while (low < high) {
+      const mid = low + high >>> 1;
+      if (newlines[mid] < index) low = mid + 1;
+      else high = mid;
+    }
+    return { file, line: low + 1 };
+  }
+  const stjImport = /\busing\s+(?:global::)?System\.Text\.Json\.Serialization\s*;/.test(text);
+  const newtonsoftImport = /\busing\s+(?:global::)?Newtonsoft\.Json\s*;/.test(text);
+  let isolated = false;
+  const boundOut = /\s*out\s+/y;
+  for (const match of text.matchAll(/\bclass\s+(@?\w+)(?:\s*\([^{};]*\))?\s*:\s*(?:[\w.]+\s*::\s*)?(?:\w+\s*\.\s*)*FunctionsStartup\b/g)) {
+    startup.declarations.push({ ...location(match.index), class: match[1] });
+  }
+  for (const bracket of text.matchAll(/\[/g)) {
+    const group = readAttributes(text, bracket.index);
+    if (!group) continue;
+    for (const attribute2 of group.items) {
+      const at = location(attribute2.index);
+      if (/(?:Trigger|Input|Output)$/.test(attribute2.name) || /^(?:Blob|Queue|Table|CosmosDB|DocumentDB|ServiceBus|EventHub|EventGrid|SignalR|SignalRConnectionInfo|DurableClient|OrchestrationClient|SendGrid|Kafka|RabbitMQ|TwilioSms)$/i.test(attribute2.name)) {
+        record(code.bindingAttributes, { ...at, attribute: attribute2.name });
+      }
+      switch (attribute2.name) {
+        case "FunctionName": {
+          record(code.functionNameAttributes, at);
+          const parameters = parametersAfter(text, group.end);
+          if (!parameters) break;
+          const logger = /\bILogger\s*(?:<[\w\s.,:<>?[\]]+?>\s*)?\??\s+@?\w+/g;
+          for (const match of parameters.text.matchAll(logger)) record(code.loggerParameters, location(parameters.offset + match.index));
+          break;
+        }
+        case "Function":
+          isolated = true;
+          break;
+        case "FunctionsStartup": {
+          const type = /\btypeof\s*\(\s*(?:global::\s*)?([@\w.]+)\s*\)/.exec(attribute2.args)?.[1];
+          if (type) startup.registrations.push({ ...at, class: type });
+          break;
+        }
+        case "HttpTrigger":
+          record(code.httpTriggers, at);
+          break;
+        case "TimerTrigger":
+          record(code.timerTriggers, at);
+          break;
+        default:
+          if (/^Json(?:Property|Object|Array|Dictionary|Container|ISerializable)$/.test(attribute2.name) || /^Json(?:Converter|Ignore|Required|Constructor|ExtensionData)$/.test(attribute2.name) && (newtonsoftImport || !stjImport) && !/^System\s*\.\s*Text\s*\.\s*Json\s*\.\s*Serialization/.test(text.slice(attribute2.index, attribute2.index + 80).replace(/^global::\s*/, ""))) {
+            record(code.newtonsoftAttributes, at);
+          }
+      }
+    }
+    boundOut.lastIndex = group.end;
+    if (boundOut.test(text)) record(code.outputParameters, location(bracket.index));
+  }
+  const usages = [
+    [/\bIAsyncCollector\s*</g, code.asyncCollectors],
+    [/\b(?:I?Binder)\b/g, code.binders],
+    [/\bExecutionContext\b/g, code.executionContext],
+    [/\bIDurable(?:OrchestrationContext|OrchestrationClient|ActivityContext|EntityContext|EntityClient|Client)\b/g, code.durableApis],
+    [/\busing\s+(?:(?:static|@\w+|\w+\s*=)\s+)?(?:global::)?Microsoft\s*\.\s*Azure\s*\.\s*WebJobs\b/g, code.webJobsImports]
+  ];
+  for (const [pattern, target] of usages) {
+    for (const match of text.matchAll(pattern)) record(target, location(match.index));
+  }
+  return isolated;
+}
+
+// src/tools/app/local/migration-scan.ts
+var WORKER = "Microsoft.Azure.Functions.Worker";
+var WEBJOBS_EXTENSIONS = "Microsoft.Azure.WebJobs.Extensions";
+var EXTENSION = (suffix) => `${WORKER}.Extensions.${suffix}`;
+var INSIGHTS = ["Microsoft.ApplicationInsights.WorkerService", `${WORKER}.ApplicationInsights`];
+var EXECUTION_CONTEXT = '<Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />';
+var PACKAGE_REPLACEMENTS = new Map([
+  ...[
+    "Storage.Blobs",
+    "Storage.Queues",
+    "Tables",
+    "CosmosDB",
+    "ServiceBus",
+    "EventHubs",
+    "EventGrid",
+    "SignalRService",
+    "DurableTask",
+    "DurableTask.SqlServer",
+    "DurableTask.Netherite",
+    "SendGrid",
+    "Kafka",
+    "RabbitMQ",
+    "Timer"
+  ].map(
+    (suffix) => [`${WEBJOBS_EXTENSIONS}.${suffix}`.toLowerCase(), [EXTENSION(suffix)]]
+  ),
+  [`${WEBJOBS_EXTENSIONS}.storage`.toLowerCase(), ["Storage.Blobs", "Storage.Queues", "Tables"].map(EXTENSION)],
+  [`${WEBJOBS_EXTENSIONS}.documentdb`.toLowerCase(), [EXTENSION("CosmosDB")]],
+  [`${WEBJOBS_EXTENSIONS}.http`.toLowerCase(), [EXTENSION("Http.AspNetCore")]],
+  ["microsoft.durabletask.sqlserver.azurefunctions", [EXTENSION("DurableTask.SqlServer")]],
+  ["microsoft.azure.durabletask.netherite.azurefunctions", [EXTENSION("DurableTask.Netherite")]],
+  ["microsoft.azure.webjobs.logging.applicationinsights", INSIGHTS],
+  ["microsoft.applicationinsights.aspnetcore", INSIGHTS]
+]);
+var MANIFEST_MODEL = /^(?:microsoft\.net\.sdk\.functions|microsoft\.azure\.functions\.extensions)$/i;
+var WORKER_PACKAGE = /^Microsoft\.Azure\.Functions\.Worker(?:\.Sdk)?$/i;
+var ISOLATED_SDK = /(?:^|;)\s*Azure\.Functions\.Sdk(?=[/;\s]|$)/i;
+var LEGACY_PACKAGE = /^Microsoft\.Azure\.WebJobs(?:\.|$)/i;
+function targetsNetFramework(targetFramework) {
+  return !!targetFramework && targetFramework.split(";").every((tfm) => /^(?:net4\d\d?|\.netframework(?:,version=v4(?:\.\d+)*)?)$/i.test(tfm.trim()));
+}
+function packageAction(name, version, role, netFramework) {
+  const key = name.toLowerCase();
+  if (role !== "app") return { name, version, action: "keep" };
+  const replacement = netFramework && key === `${WEBJOBS_EXTENSIONS}.http`.toLowerCase() ? [EXTENSION("Http")] : PACKAGE_REPLACEMENTS.get(key);
+  if (replacement) return { name, version, action: "replace", replacement };
+  if (MANIFEST_MODEL.test(name) || LEGACY_PACKAGE.test(name) || key === `${WORKER}.Sdk`.toLowerCase()) {
+    return { name, version, action: "remove" };
+  }
+  return { name, version, action: "keep" };
+}
+function tags(xml, element) {
+  return xml.matchAll(new RegExp(`<${element}(?=\\s|/?>)((?:[^<>"']|"[^"]*"|'[^']*')*)>`, "gi"));
+}
+function attribute(attributes, name) {
+  return [...attributes.matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/gs)].find((match) => match[1].toLowerCase() === name.toLowerCase())?.[3]?.trim() || void 0;
+}
+function property(xml, name) {
+  return new RegExp(`<${name}\\b[^>]*>\\s*([^<>]+?)\\s*</${name}>`, "i").exec(xml)?.[1]?.trim() || void 0;
+}
+function references(xml, element) {
+  const packages = [];
+  for (const tag of tags(xml, element)) {
+    const name = attribute(tag[1], "Include") ?? attribute(tag[1], "Update");
+    if (!name) continue;
+    const body = tag[1].endsWith("/") ? "" : xml.slice(tag.index + tag[0].length).split(new RegExp(`</${element}>|<${element}\\b`, "i"), 1)[0];
+    const version = attribute(tag[1], "VersionOverride") ?? property(body, "VersionOverride") ?? attribute(tag[1], "Version") ?? property(body, "Version") ?? null;
+    packages.push({ name, version });
+  }
+  return packages;
+}
+function nearest(map, directory) {
+  for (let folder = directory; ; folder = posix3.dirname(folder)) {
+    const found = map.get(folder);
+    if (found !== void 0 || folder === ".") return found;
+  }
+}
+function projectSdk(xml) {
+  return [
+    attribute(tags(xml, "Project").next().value?.[1] ?? "", "Sdk"),
+    ...[...tags(xml, "Sdk")].map((tag) => {
+      const name = attribute(tag[1], "Name");
+      const version = attribute(tag[1], "Version");
+      return name && version ? `${name}/${version}` : name;
+    })
+  ].filter(Boolean).join(";") || null;
+}
+function usesFunctionsSdk(xml) {
+  return ISOLATED_SDK.test(projectSdk(xml) ?? "");
+}
+function manifest(path, xml, central) {
+  const sdk = projectSdk(xml);
+  const targetFramework = property(xml, "TargetFramework") ?? property(xml, "TargetFrameworks") ?? null;
+  const packages = references(xml, "PackageReference").map(({ name, version }) => ({ name, version: version ?? central?.get(name.toLowerCase()) ?? null }));
+  return { path, xml, sdk, targetFramework, packages, extensions: posix3.basename(path).toLowerCase() === "extensions.csproj" };
+}
+function readSettings(project, file, read) {
+  let values = {};
+  const text = file ? read(file) : "";
+  if (text) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.Values && typeof parsed.Values === "object") values = parsed.Values;
+    } catch {
+      return { snapshot: { project, localSettings: file ?? null, workerRuntime: null }, insights: false, invalid: true };
+    }
+  }
+  const keys = new Map(Object.entries(values).map(([key, value]) => [key.toUpperCase(), value]));
+  const runtime = keys.get("FUNCTIONS_WORKER_RUNTIME");
+  const workerRuntime = typeof runtime === "string" ? /^(?:dotnet(?:-isolated)?|node|python|powershell|java|custom)$/i.test(runtime) ? runtime.toLowerCase() : "other" : null;
+  return {
+    snapshot: { project, localSettings: file ?? null, workerRuntime },
+    insights: ["APPLICATIONINSIGHTS_CONNECTION_STRING", "APPINSIGHTS_INSTRUMENTATIONKEY"].some((key) => keys.has(key)),
+    invalid: false
+  };
+}
+function checklist(project, code, settings, xml, insights) {
+  const edits = [];
+  const add = (text) => {
+    edits.push(`${project.path}: ${text}`);
+  };
+  const hasPackage = (name) => project.packages.some((item) => item.name.toLowerCase() === name.toLowerCase());
+  const netFramework = targetsNetFramework(project.targetFramework);
+  const http = code.httpTriggers.count || hasPackage(`${WEBJOBS_EXTENSIONS}.Http`) || hasPackage(EXTENSION("Http.AspNetCore")) || hasPackage(EXTENSION("Http"));
+  if (!ISOLATED_SDK.test(project.sdk ?? "")) add("Set the project SDK to Azure.Functions.Sdk with a supported version. Verify the target framework is supported.");
+  add(`${hasPackage(WORKER) ? "Keep" : "Add"} the explicit ${WORKER} package reference.`);
+  for (const item of project.packages) {
+    if (item.action === "remove") {
+      const review = LEGACY_PACKAGE.test(item.name) && /\.extensions\./i.test(item.name) ? " Check binding support and choose an isolated alternative before removing it." : "";
+      add(`Remove ${item.name}.${review}`);
+    } else if (item.action === "replace") {
+      const missing = item.replacement.filter((name) => !hasPackage(name));
+      add(missing.length ? `Replace ${item.name} with ${missing.join(", ")}.` : `Remove ${item.name}; the replacement packages are already referenced.`);
+    }
+  }
+  if (http && !netFramework) {
+    if (!hasPackage(EXTENSION("Http.AspNetCore")) && !hasPackage(`${WEBJOBS_EXTENSIONS}.Http`)) add(`Add ${EXTENSION("Http.AspNetCore")} for the HTTP trigger.`);
+    if (![...tags(xml, "FrameworkReference")].some((tag) => attribute(tag[1], "Include")?.toLowerCase() === "microsoft.aspnetcore.app")) {
+      add("Add FrameworkReference Microsoft.AspNetCore.App.");
+    }
+  } else if (http && !hasPackage(EXTENSION("Http")) && !hasPackage(`${WEBJOBS_EXTENSIONS}.Http`)) {
+    add(`Add ${EXTENSION("Http")} for HTTP on .NET Framework.`);
+  }
+  if (code.timerTriggers.count && !hasPackage(EXTENSION("Timer")) && !hasPackage(`${WEBJOBS_EXTENSIONS}.Timer`)) add(`Add ${EXTENSION("Timer")} for TimerTrigger.`);
+  if (insights) {
+    const supplied = new Set(project.packages.flatMap((item) => item.action === "replace" ? item.replacement : [item.name]));
+    const missing = INSIGHTS.filter((name) => !supplied.has(name) && !hasPackage(name));
+    if (missing.length) add(`Add ${missing.join(" and ")} for Application Insights.`);
+  }
+  add(`Create or update Program.cs to start the isolated worker with ${http && !netFramework ? "ConfigureFunctionsWebApplication" : "ConfigureFunctionsWorkerDefaults"}.`);
+  if (code.startup.count) add("Move FunctionsStartup service and configuration setup to Program.cs. Remove the startup class and assembly attribute after porting.");
+  if (insights) add("Configure Application Insights in Program.cs with AddApplicationInsightsTelemetryWorkerService and ConfigureFunctionsApplicationInsights. Review worker log filters.");
+  if (code.functionNameAttributes.count) add("Replace [FunctionName] with [Function] and use the isolated worker namespaces.");
+  else if (code.webJobsImports.count) add("Replace Microsoft.Azure.WebJobs imports with isolated worker namespaces.");
+  if (code.bindingAttributes.count) add("Update the listed trigger and binding attributes, parameter types, and return types to their isolated equivalents.");
+  if (code.loggerParameters.count) add("Remove ILogger function parameters. Use constructor-injected ILogger<T> or FunctionContext.GetLogger.");
+  if (code.asyncCollectors.count || code.outputParameters.count) add("Replace IAsyncCollector<T> and bound out parameters with return values or output properties. Use an Azure SDK client for dynamic writes.");
+  if (code.binders.count) add("Replace Binder and IBinder with Azure SDK clients for dynamic bindings.");
+  if (code.durableApis.count) add("Update in-process Durable Functions interfaces to isolated Durable Task types and verify orchestrator compatibility.");
+  if (code.executionContext.count) {
+    add("Replace WebJobs ExecutionContext with FunctionContext where invocation context is needed.");
+    if (![...tags(xml, "Using")].some((tag) => attribute(tag[1], "Include") === "System.Threading.ExecutionContext" && attribute(tag[1], "Alias") === "ExecutionContext")) {
+      add(`If code still refers to System.Threading.ExecutionContext, add ${EXECUTION_CONTEXT} to resolve the name.`);
+    }
+  }
+  if (code.newtonsoftAttributes.count) add("Review Newtonsoft.Json attributes. System.Text.Json is the default; migrate the attributes or configure Newtonsoft.Json explicitly.");
+  if (settings.workerRuntime !== "dotnet-isolated") add(`Set Values.FUNCTIONS_WORKER_RUNTIME=dotnet-isolated in ${settings.localSettings ?? posix3.join(posix3.dirname(project.path), "local.settings.json")}.`);
+  add("Review host.json for binding-version changes. Build and verify triggers, outputs, and logging locally.");
+  return edits;
+}
+function scanMigration(root) {
+  const files = walkProjectFiles(root, { include: (file) => /\.(?:csproj|cs)$/i.test(file) || /^(?:host\.json|local\.settings\.json|Directory\.Packages\.props)$/i.test(file) });
+  const inventory2 = { projects: [], code: emptyCodeInventory(), settings: [], checklist: [], notes: [] };
+  function read(path) {
+    const text = readSmallProjectFile(join7(root, path));
+    if (text === null) inventory2.notes.push(`Skipped ${path}: unreadable or larger than 512 KiB.`);
+    return text ?? "";
+  }
+  const byDirectory = /* @__PURE__ */ new Map();
+  const central = /* @__PURE__ */ new Map();
+  const settings = /* @__PURE__ */ new Map();
+  const hosts = /* @__PURE__ */ new Set();
+  for (const path of files) {
+    const folder = posix3.dirname(path);
+    switch (posix3.basename(path).toLowerCase()) {
+      case "directory.packages.props":
+        central.set(folder, new Map(references(read(path).replace(/<!--[\s\S]*?-->/g, ""), "PackageVersion").map(({ name, version }) => [name.toLowerCase(), version])));
+        break;
+      case "local.settings.json":
+        settings.set(folder, path);
+        break;
+      case "host.json":
+        hosts.add(folder);
+        break;
+    }
+  }
+  for (const path of files.filter((file) => /\.csproj$/i.test(file))) {
+    const folder = posix3.dirname(path);
+    const project = manifest(path, read(path).replace(/<!--[\s\S]*?-->/g, ""), nearest(central, folder));
+    const projects = byDirectory.get(folder) ?? [];
+    projects.push(project);
+    byDirectory.set(folder, projects);
+  }
+  const source2 = /* @__PURE__ */ new Map();
+  for (const path of files.filter((file) => /\.cs$/i.test(file))) {
+    const projects = nearest(byDirectory, posix3.dirname(path));
+    if (!projects) continue;
+    const folder = posix3.dirname(projects[0].path);
+    const paths = source2.get(folder) ?? [];
+    paths.push(path);
+    source2.set(folder, paths);
+  }
+  for (const [folder, projects] of byDirectory) {
+    const candidates = projects.filter((project) => !project.extensions);
+    const clearApps = candidates.filter((project) => project.packages.some((item) => MANIFEST_MODEL.test(item.name) || WORKER_PACKAGE.test(item.name)) || ISOLATED_SDK.test(project.sdk ?? "") || property(project.xml, "AzureFunctionsVersion"));
+    const owner = clearApps.length === 1 ? clearApps[0] : candidates.length === 1 ? candidates[0] : void 0;
+    const code = emptyCodeInventory();
+    const startup = { declarations: [], registrations: [] };
+    let isolated = false;
+    if (owner) {
+      for (const file of source2.get(folder) ?? []) {
+        if (locateMigrationCode(file, read(file), code, startup)) isolated = true;
+      }
+      summarizeStartup(code, startup);
+    } else if (candidates.length > 1 && source2.has(folder)) {
+      inventory2.notes.push(`Skipped C# source in ${folder}: multiple projects share the directory. Inspect their Compile items to resolve ownership.`);
+    }
+    const legacy = code.functionNameAttributes.count > 0 || code.startup.count > 0;
+    for (const item of projects) {
+      const { snapshot, insights, invalid } = readSettings(item.path, item === owner ? settings.get(folder) : void 0, read);
+      if (invalid) inventory2.notes.push(`Could not parse ${snapshot.localSettings}. Check its JSON and read the worker runtime manually.`);
+      const sourceOwner = item === owner;
+      const app = clearApps.includes(item) || sourceOwner && (legacy || isolated || hosts.has(folder));
+      const role = item.extensions ? "extensions" : app ? "app" : "non-app";
+      const inProcessEvidence = item.packages.some((pkg) => MANIFEST_MODEL.test(pkg.name)) || sourceOwner && legacy;
+      const isolatedEvidence = ISOLATED_SDK.test(item.sdk ?? "") || item.packages.some((pkg) => WORKER_PACKAGE.test(pkg.name)) || sourceOwner && isolated;
+      const model = !app ? "unknown" : inProcessEvidence ? "in-process" : isolatedEvidence ? "isolated" : snapshot.workerRuntime === "dotnet" || item.packages.some((pkg) => LEGACY_PACKAGE.test(pkg.name)) ? "in-process" : snapshot.workerRuntime === "dotnet-isolated" ? "isolated" : "unknown";
+      const packages = item.packages.map(({ name, version }) => packageAction(name, version, role, targetsNetFramework(item.targetFramework)));
+      const project = { path: item.path, role, sdk: item.sdk, targetFramework: item.targetFramework, model, packages };
+      inventory2.projects.push(project);
+      if (!app) continue;
+      inventory2.settings.push(snapshot);
+      if (sourceOwner) {
+        for (const key of Object.keys(code)) {
+          inventory2.code[key].count += code[key].count;
+          const target = inventory2.code[key].samples;
+          target.push(...code[key].samples.slice(0, 10 - target.length));
+        }
+      }
+      if (model === "in-process") {
+        inventory2.checklist.push(...checklist(
+          project,
+          sourceOwner ? code : emptyCodeInventory(),
+          snapshot,
+          item.xml,
+          insights || packages.some((pkg) => /applicationinsights/i.test(pkg.name))
+        ));
+      } else if (model === "unknown") {
+        inventory2.notes.push(`Confirm the worker model for ${item.path} before applying migration edits.`);
+      }
+    }
+  }
+  inventory2.projects.sort((a, b) => a.path < b.path ? -1 : Number(a.path > b.path));
+  return inventory2;
 }
 
 // src/tools/app/commands/local.ts
@@ -3315,14 +4062,14 @@ function readJson2(path) {
   }
 }
 function findFunctionDir(root) {
-  if (existsSync5(join6(root, "host.json"))) return root;
-  const yaml = existsSync5(join6(root, "azure.yaml")) ? readFileSync5(join6(root, "azure.yaml"), "utf-8") : "";
+  if (existsSync5(join8(root, "host.json"))) return root;
+  const yaml = existsSync5(join8(root, "azure.yaml")) ? readFileSync5(join8(root, "azure.yaml"), "utf-8") : "";
   for (const match of yaml.matchAll(/^\s+project:\s*["']?([^"'\s#]+)/gm)) {
     const candidate = resolve2(root, match[1]);
-    if (existsSync5(join6(candidate, "host.json"))) return candidate;
+    if (existsSync5(join8(candidate, "host.json"))) return candidate;
   }
-  const children = safeList(root).filter((name) => !SKIPPED.has(name) && existsSync5(join6(root, name, "host.json")));
-  return children.length === 1 ? join6(root, children[0]) : void 0;
+  const children = safeList(root).filter((name) => !SKIPPED.has(name) && existsSync5(join8(root, name, "host.json")));
+  return children.length === 1 ? join8(root, children[0]) : void 0;
 }
 function safeList(dir) {
   try {
@@ -3337,7 +4084,7 @@ function scanTriggers(dir) {
   const walk2 = (folder, depth) => {
     if (depth > 5 || files > 1e3) return;
     for (const name of safeList(folder)) {
-      const path = join6(folder, name);
+      const path = join8(folder, name);
       if (SKIPPED.has(name)) continue;
       let stats;
       try {
@@ -3357,21 +4104,27 @@ function scanTriggers(dir) {
   return [...found];
 }
 function ensureStateDir(dir) {
-  const state = join6(dir, STATE_DIR);
+  const state = join8(dir, STATE_DIR);
   mkdirSync(state, { recursive: true });
-  if (!existsSync5(join6(state, ".gitignore"))) writeFileSync2(join6(state, ".gitignore"), "*\n");
+  if (!existsSync5(join8(state, ".gitignore"))) writeFileSync2(join8(state, ".gitignore"), "*\n");
   return state;
+}
+function localWorkDir(dir) {
+  const project = createHash2("sha256").update(resolve2(dir).toLowerCase()).digest("hex").slice(0, 16);
+  const workDir = join8(tmpdir2(), "azure-functions-local", project);
+  mkdirSync(workDir, { recursive: true });
+  return workDir;
 }
 function tail(text) {
   return scrubText(text.split(/\r?\n/).slice(-TAIL_LINES).join("\n"));
 }
 function hashFiles(dir, files) {
   const hash = createHash2("sha256");
-  for (const file of files) hash.update(`${file}\0${existsSync5(join6(dir, file)) ? readFileSync5(join6(dir, file)) : ""}\0`);
+  for (const file of files) hash.update(`${file}\0${existsSync5(join8(dir, file)) ? readFileSync5(join8(dir, file)) : ""}\0`);
   return hash.digest("hex");
 }
 function ensureSettings(dir, language) {
-  const path = join6(dir, "local.settings.json");
+  const path = join8(dir, "local.settings.json");
   const existing = readJson2(path);
   if (existing) return { created: false, values: existing.Values ?? {} };
   const values = { FUNCTIONS_WORKER_RUNTIME: WORKER_RUNTIME[language] ?? language, AzureWebJobsStorage: "UseDevelopmentStorage=true" };
@@ -3400,8 +4153,8 @@ async function probeAzurite(deps, required) {
   return { state: answers.every((answer) => !answer) ? "not-running" : "incomplete", missing, foreign };
 }
 async function startAzurite(run, required) {
-  const { deps, dir } = run;
-  const location = join6(ensureStateDir(dir), "azurite");
+  const { deps, dir, workDir } = run;
+  const location = join8(workDir, "azurite");
   const process2 = deps.start("azurite", ["--silent", "--skipApiVersionCheck", "--location", location], { cwd: dir });
   if (process2) {
     run.azurite = { stop: () => process2.stop(), release: () => process2.release() };
@@ -3473,21 +4226,22 @@ async function step(run, steps, command, args, env) {
       findings: [{ severity: "error", code: "InstallFailed", message: result3.notFound ? `${command} was not found.` : result3.timedOut ? "The command timed out." : tail(result3.stderr || result3.stdout), fix: "Fix the dependency error, then rerun `local verify`." }]
     });
   }
+  return result3.stdout;
 }
 async function install(run, language, skip, steps) {
-  const { deps, dir } = run;
+  const { deps, dir, workDir } = run;
   let env = deps.env;
   if (language === "go") env = { ...env, FUNCTIONS_CLI_NATIVE_LANGUAGE: "go" };
   if (language === "python") {
-    const bin = join6(dir, ".venv", deps.platform === "win32" ? "Scripts" : "bin");
-    const python = join6(bin, deps.platform === "win32" ? "python.exe" : "python");
-    env = { ...withPath(env, deps.platform, [bin]), VIRTUAL_ENV: join6(dir, ".venv"), languageWorkers__python__defaultExecutablePath: python };
+    const bin = join8(dir, ".venv", deps.platform === "win32" ? "Scripts" : "bin");
+    const python = join8(bin, deps.platform === "win32" ? "python.exe" : "python");
+    env = { ...withPath(env, deps.platform, [bin]), VIRTUAL_ENV: join8(dir, ".venv"), languageWorkers__python__defaultExecutablePath: python };
   }
   const inputs = language === "python" ? ["requirements.txt"] : language === "node" ? ["package.json", "package-lock.json"] : [];
-  if (skip || !inputs.length || !existsSync5(join6(dir, inputs[0]))) return { env, skipped: true };
-  const marker = join6(dir, STATE_DIR, "local-install.json");
+  if (skip || !inputs.length || !existsSync5(join8(dir, inputs[0]))) return { env, skipped: true };
+  const marker = join8(workDir, "local-install.json");
   const hash = hashFiles(dir, inputs);
-  const installed = language === "python" ? existsSync5(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync5(join6(dir, "node_modules"));
+  const installed = language === "python" ? existsSync5(String(env.languageWorkers__python__defaultExecutablePath)) : existsSync5(join8(dir, "node_modules"));
   if (installed && readJson2(marker)?.hash === hash) return { env, skipped: true };
   if (language === "python") {
     const python = String(env.languageWorkers__python__defaultExecutablePath);
@@ -3505,10 +4259,10 @@ async function install(run, language, skip, steps) {
     }
   } else {
     await step(run, steps, "npm", ["install"]);
-    const scripts = readJson2(join6(dir, "package.json"))?.scripts;
+    const scripts = readJson2(join8(dir, "package.json"))?.scripts;
     if (scripts?.build) await step(run, steps, "npm", ["run", "build"]);
   }
-  writeFileSync2(join6(ensureStateDir(dir), "local-install.json"), `${JSON.stringify({ language, hash }, null, 2)}
+  writeFileSync2(marker, `${JSON.stringify({ language, hash }, null, 2)}
 `);
   return { env, skipped: false };
 }
@@ -3581,6 +4335,27 @@ async function invoke(run, port, index, requested) {
   }
   return result3;
 }
+async function hostDir(run, language, steps, env, values) {
+  const needsBuildOutput = language === "dotnet" && readdirSync4(run.dir).filter((file) => /\.(cs|fs|vb)proj$/i.test(file)).some((file) => usesFunctionsSdk(readFileSync5(join8(run.dir, file), "utf-8")));
+  if (!needsBuildOutput) return { cwd: run.dir, env };
+  const output = await step(run, steps, "dotnet", ["build", "--nologo", "-t:Build", "-getProperty:TargetDir"]);
+  const target = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).pop();
+  if (!target || !existsSync5(resolve2(run.dir, target))) {
+    throw new ToolError(EXIT.failed, "dotnet build did not produce a build output folder.", {
+      findings: [{ severity: "error", code: "BuildOutputMissing", message: `Expected the build output at ${target ?? "(no TargetDir reported)"}.`, fix: "Run `dotnet build` in the project folder, fix any errors, then rerun local verify." }]
+    });
+  }
+  const cwd = resolve2(run.dir, target);
+  if (existsSync5(join8(cwd, "local.settings.json")) || !existsSync5(join8(run.dir, "local.settings.json"))) return { cwd, env };
+  run.findings.push({
+    severity: "info",
+    code: "TargetLocalSettingsMissing",
+    message: `local.settings.json is missing from ${cwd}, where func starts. Its Values were passed to func as environment variables.`,
+    fix: 'To run func yourself, add <None Update="local.settings.json" CopyToOutputDirectory="PreserveNewest" /> to the project file.'
+  });
+  const settingsEnv = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]));
+  return { cwd, env: { ...settingsEnv, ...env } };
+}
 async function verify(args, context) {
   const root = resolve2(stringFlag(args, "dir") ?? ".");
   const dir = findFunctionDir(root);
@@ -3598,12 +4373,14 @@ async function verify(args, context) {
     });
   }
   const deps = context.local;
-  const run = { deps, context, dir, findings: [] };
+  const workDir = localWorkDir(dir);
+  const run = { deps, context, dir, workDir, findings: [] };
   const timeout = intFlag(args, "timeout", 120, 900);
   const settings = ensureSettings(dir, language);
   const triggers = scanTriggers(dir);
   const data = {
     functionDir: dir,
+    workDir,
     language,
     settings: { created: settings.created },
     triggers,
@@ -3626,7 +4403,8 @@ async function verify(args, context) {
     data.install.skipped = installed.skipped;
     const requestedPort = stringFlag(args, "port");
     const port = requestedPort ? intFlag(args, "port", 7071, 65535) : await deps.portInUse(7071) ? await deps.freePort() : 7071;
-    run.host = deps.start("func", ["start", "--port", String(port)], { cwd: dir, env: installed.env }) ?? void 0;
+    const host = await hostDir(run, language, data.install.steps, installed.env, settings.values);
+    run.host = deps.start("func", ["start", "--port", String(port)], host) ?? void 0;
     if (!run.host) throw new ToolError(EXIT.precheck, "func is not on PATH.", { findings: [{ severity: "error", code: "CoreToolsMissing", message: "func was not found.", fix: "Install Azure Functions Core Tools 4.x." }] });
     const state = await waitForHost(run, port, timeout);
     data.host = { port, state };
@@ -3681,6 +4459,7 @@ var localCommands = [
       "Finds host.json in --dir, an azure.yaml service, or one child folder. Creates local.settings.json when it is missing.",
       "Python uses .venv (uv when available); Node runs npm install and npm run build. Reinstalls only when requirements change.",
       "Storage-backed triggers need Azurite: --start-azurite starts it (azurite or docker) and stops it afterward unless --keep-azurite.",
+      "The install marker and local Azurite files are kept outside the project in data.workDir.",
       "Java and custom handlers exit 3. Output: functions, invocation {status, body}, and hostOutput on failure (secrets redacted)."
     ],
     handler: verify
@@ -3703,7 +4482,7 @@ function isLocalOnly(name) {
 }
 var TOOLING_TOP = /* @__PURE__ */ new Set(["infra", ".devcontainer", ".github", "azure.yaml"]);
 function excludeFilter(dir) {
-  const useDefaults = !existsSync6(join7(dir, ".funcignore"));
+  const useDefaults = !existsSync6(join9(dir, ".funcignore"));
   return (name) => isLocalOnly(name) || useDefaults && TOOLING_TOP.has(name.split("/")[0]);
 }
 function sha256(data) {
@@ -3731,12 +4510,12 @@ function projectDir(args) {
   return { dir, language: project.language, workerRuntime: project.workerRuntime };
 }
 function stateDir(dir) {
-  const state = join7(ensureStateDir(dir), "deploy");
+  const state = join9(ensureStateDir(dir), "deploy");
   mkdirSync2(state, { recursive: true });
   return state;
 }
 async function pack(context, dir, language, workerRuntime) {
-  const out = mkdtempSync2(join7(tmpdir2(), "func-pack-"));
+  const out = mkdtempSync2(join9(tmpdir3(), "func-pack-"));
   try {
     const env = { ...context.local.env };
     if (!workerRuntime) env.FUNCTIONS_WORKER_RUNTIME = WORKER_RUNTIME[language];
@@ -3752,7 +4531,7 @@ ${result3.stderr}`.trim().split(/\r?\n/).slice(-LOG_LINES).join("\n"));
     if (result3.code !== 0 || !zipName) {
       throw new ToolError(EXIT.failed, result3.timedOut ? "`func pack` timed out." : "`func pack` failed.", { data: { packOutput: output }, findings: [{ severity: "error", code: "PackFailed", message: "The project could not be built or packaged.", fix: "Read data.packOutput, fix the build, and run `local verify` before deploying." }] });
     }
-    return { zip: readFileSync6(join7(out, zipName)), output };
+    return { zip: readFileSync6(join9(out, zipName)), output };
   } finally {
     rmSync2(out, { recursive: true, force: true });
   }
@@ -3800,8 +4579,8 @@ async function planDeploy(args, context, app) {
   const excluded = names.filter(isExcluded);
   const kept = entries.filter((entry) => !isExcluded(entry.name));
   const zip = excluded.length ? filterZip(packed.zip, entries, (entry) => !isExcluded(entry.name)) : packed.zip;
-  const has = (prefix) => kept.some((entry) => entry.name.startsWith(prefix));
-  const remoteBuild = language === "python" && !has(".python_packages/") || language === "node" && !has("node_modules/");
+  const has2 = (prefix) => kept.some((entry) => entry.name.startsWith(prefix));
+  const remoteBuild = language === "python" && !has2(".python_packages/") || language === "node" && !has2("node_modules/");
   if (hostingPlan !== "FlexConsumption") {
     const settings = (await client.arm("POST", `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true })).properties;
     if (remoteBuild && settings.SCM_DO_BUILD_DURING_DEPLOYMENT?.toLowerCase() !== "true") {
@@ -3814,13 +4593,13 @@ async function planDeploy(args, context, app) {
     }
   }
   const state = stateDir(dir);
-  const packagePath = join7(state, "package.zip");
+  const packagePath = join9(state, "package.zip");
   writeFileSync3(packagePath, zip);
   const packageSha256 = sha256(zip);
   const { endpoint, contentType } = endpointOf(host, hostingPlan, remoteBuild);
   const planId = planIdOf(app.id, endpoint, packageSha256);
   const saved = { planId, appId: app.id, endpoint, contentType, packageSha256 };
-  writeFileSync3(join7(state, "plan.json"), `${JSON.stringify(saved, null, 2)}
+  writeFileSync3(join9(state, "plan.json"), `${JSON.stringify(saved, null, 2)}
 `);
   const previous = await latest(client, host);
   const risk = app.slot ? "R1" : "R2";
@@ -3847,8 +4626,8 @@ async function planDeploy(args, context, app) {
 }
 function loadPlan(dir, planId, app) {
   const state = stateDir(dir);
-  const planPath = join7(state, "plan.json");
-  const packagePath = join7(state, "package.zip");
+  const planPath = join9(state, "plan.json");
+  const packagePath = join9(state, "package.zip");
   const mismatch = (message) => new ToolError(EXIT.precheck, message, {
     findings: [{ severity: "error", code: "PlanMismatch", message, fix: `Plan again without --approve: \`deploy code ${app.ref} --dir ${dir}\`, and show the new plan to the user.` }]
   });
@@ -3929,9 +4708,9 @@ async function applyDeploy(args, context, app, planId) {
 }
 async function deployCode(args, context) {
   const planId = stringFlag(args, "plan");
-  const approved = boolFlag(args, "approve");
-  if (approved && !planId) throw new ToolError(EXIT.usage, "--approve needs --plan <planId> from the plan output.", { next: ["Run `deploy code --app <app> --dir <dir>` first to get a plan."] });
-  if (planId && !approved) throw new ToolError(EXIT.usage, "--plan is only used together with --approve.");
+  const approved2 = boolFlag(args, "approve");
+  if (approved2 && !planId) throw new ToolError(EXIT.usage, "--approve needs --plan <planId> from the plan output.", { next: ["Run `deploy code --app <app> --dir <dir>` first to get a plan."] });
+  if (planId && !approved2) throw new ToolError(EXIT.usage, "--plan is only used together with --approve.");
   const app = await appTarget(context.client, args);
   return planId ? applyDeploy(args, context, app, planId) : planDeploy(args, context, app);
 }
@@ -3951,7 +4730,7 @@ var deployCommands = [
 ];
 
 // src/tools/app/commands/docs.ts
-import { join as join9 } from "node:path";
+import { join as join11 } from "node:path";
 
 // src/tools/app/api.ts
 import { existsSync as existsSync7, readFileSync as readFileSync7 } from "node:fs";
@@ -4003,7 +4782,7 @@ function findOperations(index, query2, options) {
 
 // src/tools/app/learn.ts
 import { existsSync as existsSync8, readFileSync as readFileSync8 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join10 } from "node:path";
 import { gunzipSync } from "node:zlib";
 var LEARN_INDEX_FILE = "learn-index.json.gz";
 var LEARN_PREFIX = "learn:";
@@ -4045,7 +4824,7 @@ var SECTION_TITLE_BOOST = 3;
 var ARTICLE_TITLE_BOOST = 1;
 var cache = /* @__PURE__ */ new Map();
 function loadLearnIndex(assetsDir2) {
-  const path = join8(assetsDir2, LEARN_INDEX_FILE);
+  const path = join10(assetsDir2, LEARN_INDEX_FILE);
   const cached = cache.get(path);
   if (cached) return cached;
   if (!assetsDir2 || !existsSync8(path)) return void 0;
@@ -4144,7 +4923,8 @@ function findLearn(index, id) {
   const article = index.articles.find((candidate) => candidate.id.toLowerCase() === articleId.toLowerCase());
   if (!article) return void 0;
   if (sectionId === void 0) return { article };
-  const section = article.sections.find((candidate) => candidate.id === sectionId.toLowerCase());
+  const slug = sectionId.toLowerCase();
+  const section = article.sections.find((candidate) => candidate.id === slug || candidate.aliases?.includes(slug));
   return section ? { article, section } : void 0;
 }
 
@@ -4280,7 +5060,7 @@ var docsCommands = [
       const text = query(args.positionals, "api find");
       const method = stringFlag(args, "method");
       if (method && !/^(GET|PUT|PATCH|POST|DELETE)$/i.test(method)) throw new ToolError(EXIT.usage, "--method must be GET, PUT, PATCH, POST, or DELETE.");
-      const hits = findOperations(loadApiIndex(join9(context.referencesDir, "api-index.json")), text, { method, limit: intFlag(args, "top", 8, 25) });
+      const hits = findOperations(loadApiIndex(join11(context.referencesDir, "api-index.json")), text, { method, limit: intFlag(args, "top", 8, 25) });
       if (hits.length === 0) {
         return { summary: `No REST operation matches "${text}".`, data: [], next: ["Stop and ask the user; do not guess a URL."] };
       }
@@ -4440,12 +5220,12 @@ var envCommands = [
       if (!func.version) {
         tools.push({ name: CORE_TOOLS.name, status: "missing", required: developing, min: funcMin });
         findings.push({ severity: developing ? "error" : "warning", code: "CoreToolsMissing", message: "Azure Functions Core Tools (`func`) is not on PATH; it is needed to create, run, and package functions locally.", fix: installFix(CORE_TOOLS, platform) });
-      } else if (compareVersions(func.version, funcMin) < 0) {
+      } else if (compareVersions2(func.version, funcMin) < 0) {
         tools.push({ name: CORE_TOOLS.name, command: func.command, version: func.version, status: "outdated", required: true, min: funcMin });
         findings.push({ severity: "error", code: "CoreToolsTooOld", message: `Core Tools ${func.version} is older than ${funcMin}${language === "go" ? ` required for Go${plan ? ` on ${plan}` : ""}` : ""}.`, fix: installFix(CORE_TOOLS, platform) });
       } else {
         tools.push({ name: CORE_TOOLS.name, command: func.command, version: func.version, status: "ok", required: developing, min: funcMin });
-        if (language === "go" && !plan && compareVersions(func.version, "4.16.0") < 0) {
+        if (language === "go" && !plan && compareVersions2(func.version, "4.16.0") < 0) {
           findings.push({ severity: "info", code: "GoPremiumNeedsNewerCoreTools", message: `Core Tools ${func.version} supports Go on Flex Consumption only; Elastic Premium and Dedicated need 4.16.0+.` });
         }
       }
@@ -4454,10 +5234,10 @@ var envCommands = [
         if (!lang?.version) {
           tools.push({ ...base, status: "missing" });
           findings.push({ severity: "error", code: "LanguageMissing", message: `${languageSpec.name} is not on PATH.`, fix: installFix(languageSpec, platform) });
-        } else if (compareVersions(lang.version, languageSpec.min) < 0) {
+        } else if (compareVersions2(lang.version, languageSpec.min) < 0) {
           tools.push({ ...base, status: "outdated" });
           findings.push({ severity: "error", code: "LanguageVersionUnsupported", message: `${languageSpec.name} ${lang.version} is older than ${languageSpec.min}, the oldest version Azure Functions supports.`, fix: installFix(languageSpec, platform) });
-        } else if (languageSpec.gaMax && compareVersions(lang.version.split(".").slice(0, languageSpec.gaMax.split(".").length).join("."), languageSpec.gaMax) > 0 || languageSpec.isGa && !languageSpec.isGa(lang.version)) {
+        } else if (languageSpec.gaMax && compareVersions2(lang.version.split(".").slice(0, languageSpec.gaMax.split(".").length).join("."), languageSpec.gaMax) > 0 || languageSpec.isGa && !languageSpec.isGa(lang.version)) {
           tools.push({ ...base, status: "not-ga" });
           findings.push({ severity: "warning", code: "LanguageVersionNotGa", message: `${languageSpec.name} ${lang.version} is not generally available on Azure Functions; it may be preview or unsupported.`, fix: `Use ${languageSpec.gaMax ?? "a supported version"} unless the user opts into preview. Confirm with \`docs search "supported languages"\`.` });
         } else {
@@ -4503,7 +5283,7 @@ var envCommands = [
 // src/tools/app/commands/infra.ts
 import { createHash as createHash4 } from "node:crypto";
 import { existsSync as existsSync9, mkdirSync as mkdirSync3, readdirSync as readdirSync6, readFileSync as readFileSync9, statSync as statSync4, unlinkSync as unlinkSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { basename, join as join10, relative as relative3, resolve as resolve5 } from "node:path";
+import { basename, join as join12, relative as relative4, resolve as resolve5 } from "node:path";
 var PREVIEW_TIMEOUT_MS = 6e5;
 var ENV_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 var VALUE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -4517,7 +5297,7 @@ function sha2562(text) {
   return createHash4("sha256").update(text).digest("hex");
 }
 function stateDir2(dir) {
-  const state = join10(ensureStateDir(dir), "provision");
+  const state = join12(ensureStateDir(dir), "provision");
   mkdirSync3(state, { recursive: true });
   return state;
 }
@@ -4528,7 +5308,7 @@ ${result3.stderr}`.split(/\r?\n/).filter((line) => line.trim()).slice(-TAIL_LINE
 function projectDir2(args) {
   const dir = resolve5(stringFlag(args, "dir") ?? ".");
   if (!existsSync9(dir) || !statSync4(dir).isDirectory()) throw new ToolError(EXIT.usage, `--dir is not a folder: ${dir}`);
-  if (!existsSync9(join10(dir, "azure.yaml"))) {
+  if (!existsSync9(join12(dir, "azure.yaml"))) {
     throw new ToolError(EXIT.precheck, "The folder has no azure.yaml.", {
       findings: [{
         severity: "error",
@@ -4538,13 +5318,13 @@ function projectDir2(args) {
       }]
     });
   }
-  const yaml = readFileSync9(join10(dir, "azure.yaml"), "utf-8");
-  if (/^\s*provider:\s*["']?terraform/m.test(yaml) || existsSync9(join10(dir, "infra", "main.tf"))) {
+  const yaml = readFileSync9(join12(dir, "azure.yaml"), "utf-8");
+  if (/^\s*provider:\s*["']?terraform/m.test(yaml) || existsSync9(join12(dir, "infra", "main.tf"))) {
     throw new ToolError(EXIT.unsupported, "Terraform infrastructure is not supported by infra provision.", {
       next: ["Follow `docs search terraform function app` and run Terraform yourself with the user's approval."]
     });
   }
-  if (!existsSync9(join10(dir, "infra", "main.bicep"))) {
+  if (!existsSync9(join12(dir, "infra", "main.bicep"))) {
     throw new ToolError(EXIT.precheck, "The project has no infra/main.bicep.", {
       findings: [{ severity: "error", code: "NoBicep", message: "azd provisions the Bicep files under infra/.", fix: "Stage a template with `templates get <id> --stage` and copy its infra/ folder." }]
     });
@@ -4552,17 +5332,17 @@ function projectDir2(args) {
   return dir;
 }
 function filesFingerprint(dir) {
-  const files = [join10(dir, "azure.yaml")];
+  const files = [join12(dir, "azure.yaml")];
   const walk2 = (folder) => {
     for (const name of readdirSync6(folder).sort()) {
-      const path = join10(folder, name);
+      const path = join12(folder, name);
       if (statSync4(path).isDirectory()) walk2(path);
       else files.push(path);
     }
   };
-  walk2(join10(dir, "infra"));
+  walk2(join12(dir, "infra"));
   const hash = createHash4("sha256");
-  for (const file of files) hash.update(`${relative3(dir, file).replace(/\\/g, "/")}\0`).update(readFileSync9(file)).update("\0");
+  for (const file of files) hash.update(`${relative4(dir, file).replace(/\\/g, "/")}\0`).update(readFileSync9(file)).update("\0");
   return hash.digest("hex");
 }
 function fingerprintOf(files, environment, values) {
@@ -4574,7 +5354,7 @@ function planIdOf2(fingerprint) {
 ${fingerprint}`).slice(0, 16);
 }
 function parameterInputs(dir) {
-  const path = join10(dir, "infra", "main.parameters.json");
+  const path = join12(dir, "infra", "main.parameters.json");
   if (!existsSync9(path)) return [];
   let parsed;
   try {
@@ -4591,7 +5371,7 @@ function parameterInputs(dir) {
   return inputs;
 }
 function bicepParams(dir) {
-  const text = readFileSync9(join10(dir, "infra", "main.bicep"), "utf-8");
+  const text = readFileSync9(join12(dir, "infra", "main.bicep"), "utf-8");
   const params = /* @__PURE__ */ new Map();
   let decorators = "";
   for (const line of text.split(/\r?\n/)) {
@@ -4633,7 +5413,7 @@ async function azd(context, dir, args, timeoutMs = 6e4) {
   return result3;
 }
 async function environmentValues(context, dir, environment) {
-  if (!existsSync9(join10(dir, ".azure", environment, ".env"))) return void 0;
+  if (!existsSync9(join12(dir, ".azure", environment, ".env"))) return void 0;
   const result3 = await azd(context, dir, ["env", "get-values", "-e", environment, "--output", "json"]);
   if (result3.code !== 0) throw new ToolError(EXIT.failed, `azd could not read environment ${environment}.`, { data: { output: tail2(result3) } });
   try {
@@ -4644,7 +5424,7 @@ async function environmentValues(context, dir, environment) {
 }
 function defaultEnvironment(dir) {
   try {
-    return JSON.parse(readFileSync9(join10(dir, ".azure", "config.json"), "utf-8")).defaultEnvironment;
+    return JSON.parse(readFileSync9(join12(dir, ".azure", "config.json"), "utf-8")).defaultEnvironment;
   } catch {
     return void 0;
   }
@@ -4662,11 +5442,11 @@ function parseChanges(output) {
   return output.split(/\r?\n/).map((line) => CHANGE.exec(line)).filter((match) => Boolean(match)).map((match) => ({ action: match[1], type: match[2], name: match[3] }));
 }
 function savePlan(dir, plan) {
-  writeFileSync4(join10(stateDir2(dir), "plan.json"), `${JSON.stringify(plan, null, 2)}
+  writeFileSync4(join12(stateDir2(dir), "plan.json"), `${JSON.stringify(plan, null, 2)}
 `);
 }
 function loadPlan2(dir, planId) {
-  const path = join10(stateDir2(dir), "plan.json");
+  const path = join12(stateDir2(dir), "plan.json");
   if (!existsSync9(path)) throw new ToolError(EXIT.precheck, "No saved provisioning plan was found (it is removed after use).", { next: ["Run `infra provision` without --plan to plan again."] });
   const plan = JSON.parse(readFileSync9(path, "utf-8"));
   if (plan.planId !== planId) {
@@ -4800,7 +5580,7 @@ async function applyProvision(args, context, planId) {
       findings: [{ severity: "error", code: "PlanMismatch", message: "azure.yaml, infra/, or the azd environment differ from what was approved.", fix: "Plan again and get approval for the new plan." }]
     });
   }
-  unlinkSync2(join10(stateDir2(dir), "plan.json"));
+  unlinkSync2(join12(stateDir2(dir), "plan.json"));
   const waitSeconds = intFlag(args, "wait", 1800, 3600);
   const started = Date.now();
   const result3 = await azd(context, dir, ["provision", "--no-prompt", "-e", plan.environment], waitSeconds * 1e3);
@@ -5133,6 +5913,427 @@ var logStreamCommands = [
   }
 ];
 
+// src/tools/app/commands/migrate.ts
+import { statSync as statSync5 } from "node:fs";
+import { resolve as resolve6 } from "node:path";
+var usage = "migrate scan --dir <folder>";
+var migrateCommands = [{
+  name: "migrate scan",
+  usage,
+  description: "Inventory local C# Functions projects for migration to the isolated worker model. Read-only and offline.",
+  details: [
+    "Returns project roles and package actions, code counts with up to 10 file and line samples per category, local worker runtime settings, and a checklist for in-process apps.",
+    "Static scan only: review MSBuild imports, shared or excluded files, aliases, and binding-specific changes before editing. Files over 512 KiB are skipped and reported.",
+    "Exit 3 means no .csproj was found. Other C# projects and extensions.csproj are reported but do not produce migration checklists."
+  ],
+  handler: async (args) => {
+    if (args.positionals.length) throw new ToolError(EXIT.usage, `Unexpected positional arguments. Usage: ${usage}`);
+    const root = resolve6(requireFlag(args, "dir", `Usage: ${usage}`));
+    if (!statSync5(root, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new ToolError(EXIT.usage, `--dir must point to an existing folder. Usage: ${usage}`);
+    }
+    const data = scanMigration(root);
+    if (!data.projects.length) throw new ToolError(EXIT.unsupported, "No C# project (.csproj) found under --dir. Pass the app folder or its parent.");
+    const apps = data.projects.filter((project) => project.model === "in-process").length;
+    return { summary: `Scanned ${data.projects.length} C# project(s). Found ${apps} in-process Functions app(s).`, data };
+  }
+}];
+
+// src/tools/app/commands/network-inspect.ts
+var PRIVATE_DNS_API_VERSION = "2024-06-01";
+var STORAGE_API_VERSION = "2023-05-01";
+var VAULT_API_VERSION = "2023-07-01";
+function unique(values) {
+  return [...new Map(values.flatMap((value) => value ? [[value.toLowerCase(), value]] : [])).values()];
+}
+function has(values, value) {
+  return value !== void 0 && values.some((item) => item.toLowerCase() === value.toLowerCase());
+}
+function hostname(value) {
+  if (!value) return void 0;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.hostname.toLowerCase() : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function storageUriAccount(value) {
+  return /^([a-z0-9]{3,24})\.(?:blob|queue|table|file|dfs)\.(?:privatelink\.)?core\.(?:windows\.net|usgovcloudapi\.net|chinacloudapi\.cn)$/.exec(hostname(value) ?? "")?.[1];
+}
+function storageConnectionAccount(value) {
+  const account = connectionStorageAccount(value ?? "")?.toLowerCase();
+  return validStorageAccount(account) ? account : void 0;
+}
+function vaultReference(value) {
+  const reference = /^@Microsoft\.KeyVault\(([^)]+)\)$/i.exec(value.trim())?.[1];
+  if (!reference) return void 0;
+  const fields = new Map(reference.split(";").map((field) => {
+    const [key, val] = field.split("=", 2);
+    return [key.trim().toLowerCase(), val?.trim()];
+  }));
+  const name = fields.get("vaultname")?.toLowerCase() ?? /^([a-z][a-z0-9-]{2,23})\.vault\.(?:azure\.net|usgovcloudapi\.net|azure\.cn)$/.exec(hostname(fields.get("secreturi")) ?? "")?.[1];
+  return name && /^[a-z][a-z0-9-]{2,23}$/.test(name) ? name : void 0;
+}
+function dependencies(settings, deploymentUri) {
+  const dependencies2 = /* @__PURE__ */ new Map();
+  const add = (kind, name, role, group) => {
+    if (!name) return;
+    const key = `${kind}:${name}`;
+    const dependency = dependencies2.get(key) ?? { kind, name, requirements: [] };
+    if (!dependency.requirements.some((r) => r.role === role && r.group === group)) dependency.requirements.push({ role, group });
+    dependencies2.set(key, dependency);
+  };
+  const declared = settings.AzureWebJobsStorage__accountName?.trim().toLowerCase();
+  const host = storageConnectionAccount(settings.AzureWebJobsStorage) ?? (validStorageAccount(declared) ? declared : storageUriAccount(settings.AzureWebJobsStorage__serviceUri));
+  add("storage", host, "host", "blob");
+  for (const service of ["blob", "queue", "table"]) {
+    const fromUri = storageUriAccount(settings[`AzureWebJobsStorage__${service}ServiceUri`]);
+    add("storage", fromUri, "host", service);
+  }
+  add("storage", storageConnectionAccount(settings.WEBSITE_CONTENTAZUREFILECONNECTIONSTRING), "content", "file");
+  add("storage", storageUriAccount(deploymentUri), "deployment", "blob");
+  for (const value of Object.values(settings)) add("keyvault", vaultReference(value), "keyvault-reference", "vault");
+  return [...dependencies2.values()];
+}
+async function readIntegration(client, appId, site, apiVersion) {
+  let subnetId = site.properties.virtualNetworkSubnetId;
+  if (subnetId === void 0) {
+    try {
+      const swift = await client.arm("GET", `${appId}/networkConfig/virtualNetwork`, WEB_API_VERSION);
+      subnetId = swift.properties?.subnetResourceId;
+    } catch (error) {
+      if (!(error instanceof AzureError) || error.httpStatus !== 404) throw error;
+    }
+  }
+  if (!subnetId) return null;
+  const vnetId = subnetId.replace(/\/subnets\/[^/]+$/i, "");
+  const [subnet, vnet] = await Promise.all([
+    client.arm("GET", subnetId, apiVersion),
+    client.arm("GET", vnetId, apiVersion)
+  ]);
+  const p = subnet.properties;
+  return {
+    subnetId,
+    vnetId,
+    addressPrefixes: unique([p?.addressPrefix, ...p?.addressPrefixes ?? []]),
+    delegations: unique((p?.delegations ?? []).map((item) => item.properties?.serviceName)),
+    networkSecurityGroupId: p?.networkSecurityGroup?.id,
+    routeTableId: p?.routeTable?.id,
+    natGatewayId: p?.natGateway?.id,
+    serviceEndpoints: unique((p?.serviceEndpoints ?? []).map((item) => item.service)),
+    dnsServers: vnet.properties?.dhcpOptions?.dnsServers ?? [],
+    peeredVnets: unique((vnet.properties?.virtualNetworkPeerings ?? []).flatMap((peer) => peer.properties?.peeringState === "Connected" ? [peer.properties.remoteVirtualNetwork?.id] : []))
+  };
+}
+function accessRestrictions({ properties: p }) {
+  const project = (rules) => (rules ?? []).map((rule) => ({
+    name: rule.name,
+    priority: rule.priority,
+    action: rule.action,
+    ipAddress: rule.ipAddress,
+    tag: rule.tag,
+    vnetSubnetResourceId: rule.vnetSubnetResourceId
+  }));
+  return {
+    site: project(p.ipSecurityRestrictions),
+    siteDefaultAction: p.ipSecurityRestrictionsDefaultAction,
+    scm: project(p.scmIpSecurityRestrictions),
+    scmDefaultAction: p.scmIpSecurityRestrictionsDefaultAction,
+    scmUsesSiteRules: p.scmIpSecurityRestrictionsUseMain
+  };
+}
+async function readEndpoints(client, targetId, connections, apiVersion) {
+  const inbound = new Map(connections.flatMap(({ properties: p }) => {
+    const id = p?.privateEndpoint?.id;
+    return id ? [[id.toLowerCase(), { id, connection: p }]] : [];
+  }));
+  return Promise.all([...inbound.values()].map(async ({ id, connection }) => {
+    const [endpoint, zoneGroups] = await Promise.all([
+      client.arm("GET", id, apiVersion),
+      armList(client, `${id}/privateDnsZoneGroups`, apiVersion)
+    ]);
+    const p = endpoint.properties;
+    const links = [...p?.privateLinkServiceConnections ?? [], ...p?.manualPrivateLinkServiceConnections ?? []].filter((link) => !link.properties?.privateLinkServiceId || has([targetId], link.properties.privateLinkServiceId));
+    const groupIds = unique(links.flatMap((link) => link.properties?.groupIds ?? []));
+    const nics = await Promise.all(unique((p?.networkInterfaces ?? []).map((nic) => nic.id)).map(
+      (nic) => client.arm("GET", nic, apiVersion)
+    ));
+    const configs = nics.flatMap((nic) => nic.properties?.ipConfigurations ?? []);
+    const nicIps = unique(configs.map((config) => config.properties?.privateIPAddress));
+    const ips = nicIps.length ? nicIps : unique([...connection.ipAddresses ?? [], ...(p?.customDnsConfigs ?? []).flatMap((config) => config.ipAddresses ?? [])]);
+    const ipsByGroup = Object.fromEntries(groupIds.map((group) => [group, groupIds.length === 1 ? ips : unique(configs.filter((config) => has([group], config.properties?.privateLinkConnectionProperties?.groupId)).map((config) => config.properties?.privateIPAddress))]));
+    return {
+      id,
+      subnetId: p?.subnet?.id,
+      groupIds,
+      ips,
+      ipsByGroup,
+      connectionState: connection.privateLinkServiceConnectionState?.status ?? links[0]?.properties?.privateLinkServiceConnectionState?.status,
+      dnsZoneIds: unique(zoneGroups.flatMap((zoneGroup) => (zoneGroup.properties?.privateDnsZoneConfigs ?? []).map((config) => config.properties?.privateDnsZoneId)))
+    };
+  }));
+}
+async function locateTargets(client, discovered, findings) {
+  const vaults = discovered.filter((d) => d.kind === "keyvault");
+  const [storageIds, vaultRows] = await Promise.all([
+    resolveStorageIds(client, discovered.filter((d) => d.kind === "storage").map((d) => d.name)),
+    vaults.length ? queryGraph(client, `resources | where type =~ 'microsoft.keyvault/vaults' and name in~ (${vaults.map((vault) => `'${vault.name}'`).join(", ")}) | project id, name`) : []
+  ]);
+  const vaultIds = new Map(vaultRows.map((vault) => [vault.name.toLowerCase(), vault.id]));
+  return discovered.flatMap((dependency) => {
+    const id = (dependency.kind === "storage" ? storageIds : vaultIds).get(dependency.name);
+    if (id) return [{ dependency, id }];
+    findings.push({ code: "NetworkTargetNotFound", severity: "warning", message: `${dependency.kind} ${dependency.name} was not found in Resource Graph.`, fix: "Verify the resource exists and that the signed-in identity can read its subscription." });
+    return [];
+  });
+}
+async function readTargets(client, discovered, apiVersion, findings) {
+  const located = await locateTargets(client, discovered, findings);
+  return Promise.all(located.map(async ({ dependency, id }) => {
+    const version = dependency.kind === "storage" ? STORAGE_API_VERSION : VAULT_API_VERSION;
+    const { properties: p } = await client.arm("GET", id, version);
+    return {
+      ...dependency,
+      id,
+      publicNetworkAccess: p?.publicNetworkAccess,
+      defaultAction: p?.networkAcls?.defaultAction,
+      networkAcls: p?.networkAcls,
+      privateEndpoints: await readEndpoints(client, id, p?.privateEndpointConnections ?? [], apiVersion)
+    };
+  }));
+}
+function publicAccessDisabled(access) {
+  return access?.toLowerCase() === "disabled";
+}
+function subnetAllowed(acls, subnetId) {
+  return acls?.virtualNetworkRules?.some((rule) => has([subnetId], rule.id) && (!rule.state || rule.state.toLowerCase() === "succeeded")) ?? false;
+}
+async function inspectStorageFirewall(client, app, site, subnetId) {
+  const findings = [];
+  const unreadable = (what) => ({
+    code: "StorageFirewallCheckUnavailable",
+    severity: "warning",
+    message: `Could not read ${what} to verify storage access from the target subnet.`,
+    fix: "Verify read permissions and use `network inspect` to check storage connectivity."
+  });
+  const settings = await tryRead(() => listSettings(client, app));
+  if (!settings) findings.push(unreadable("app settings"));
+  const deploymentUri = site.properties.functionAppConfig?.deployment?.storage?.value;
+  const storage = dependencies(settings?.properties ?? {}, deploymentUri).filter((target) => target.kind === "storage" && target.requirements.some((r) => r.role === "host" || r.role === "deployment"));
+  const located = await tryRead(() => locateTargets(client, storage, findings));
+  if (!located) return [...findings, unreadable("Resource Graph storage results")];
+  const checks = await Promise.all(located.map(async ({ dependency, id }) => {
+    const account = await tryRead(() => client.arm("GET", id, STORAGE_API_VERSION));
+    if (!account?.properties) return [unreadable(`storage account ${dependency.name}`)];
+    const { publicNetworkAccess, networkAcls, privateEndpointConnections } = account.properties;
+    const disabled = publicAccessDisabled(publicNetworkAccess);
+    if (!disabled && (networkAcls?.defaultAction?.toLowerCase() !== "deny" || subnetAllowed(networkAcls, subnetId))) return [];
+    if (privateEndpointConnections?.some((connection) => connection.properties?.privateLinkServiceConnectionState?.status?.toLowerCase() === "approved")) return [];
+    return [{
+      code: "StorageBlocksSubnet",
+      severity: "warning",
+      message: `Storage account ${dependency.name} blocks access from the target subnet.`,
+      fix: `Add the Microsoft.Storage service endpoint to the subnet and a storage virtual network rule for the subnet${disabled ? " (enable public access from selected networks first)" : ""}, or configure a private endpoint and private DNS zone. See \`network inspect\` and \`docs search storage private endpoint functions\`.`
+    }];
+  }));
+  return [...findings, ...checks.flat()];
+}
+var STORAGE_DNS_GROUPS = /* @__PURE__ */ new Set(["blob", "queue", "table", "file", "dfs", "web", "blob_secondary", "queue_secondary", "table_secondary", "dfs_secondary", "web_secondary"]);
+function expectDns(appName, appEndpoints, targets) {
+  const expected = /* @__PURE__ */ new Map();
+  const add = (zone, record2, outbound, endpoint, group) => {
+    const key = `${zone}/${record2}/${outbound}`;
+    const item = expected.get(key) ?? { zone, record: record2, outbound, endpointIps: [] };
+    item.endpointIps.push(endpoint.ipsByGroup[group] ?? []);
+    expected.set(key, item);
+  };
+  for (const endpoint of appEndpoints.filter(approved)) {
+    for (const group of endpoint.groupIds) {
+      if (!/^sites(?:-|$)/i.test(group)) continue;
+      add("privatelink.azurewebsites.net", appName, false, endpoint, group);
+      add("privatelink.azurewebsites.net", `${appName}.scm`, false, endpoint, group);
+    }
+  }
+  for (const target of targets) {
+    for (const endpoint of target.privateEndpoints.filter(approved)) {
+      for (const group of endpoint.groupIds) {
+        const service = group.toLowerCase();
+        if (target.kind === "keyvault" && service === "vault") add("privatelink.vaultcore.azure.net", target.name, true, endpoint, group);
+        if (target.kind === "storage" && STORAGE_DNS_GROUPS.has(service)) {
+          add(`privatelink.${service.replace(/_secondary$/, "")}.core.windows.net`, service.endsWith("_secondary") ? `${target.name}-secondary` : target.name, true, endpoint, group);
+        }
+      }
+    }
+  }
+  return [...expected.values()];
+}
+function approved(endpoint) {
+  return endpoint.connectionState?.toLowerCase() === "approved";
+}
+async function readDnsRecord(client, zoneId, name) {
+  try {
+    const record2 = await client.arm(
+      "GET",
+      `${zoneId}/A/${encodeURIComponent(name)}`,
+      PRIVATE_DNS_API_VERSION
+    );
+    return { name, ips: unique((record2.properties?.aRecords ?? []).map((address) => address.ipv4Address)) };
+  } catch (error) {
+    if (error instanceof AzureError && error.httpStatus === 404) return void 0;
+    throw error;
+  }
+}
+async function readDns(client, resourceIds, expected, groupZoneIds, integration) {
+  if (!expected.length) return [];
+  const subscriptions = unique(resourceIds.map((id) => /^\/subscriptions\/([^/]+)\//i.exec(id)?.[1]));
+  const discovered = (await Promise.all(subscriptions.map(
+    (subscription) => armList(client, `/subscriptions/${subscription}/providers/Microsoft.Network/privateDnsZones`, PRIVATE_DNS_API_VERSION)
+  ))).flat();
+  const names = new Set(expected.map((item) => item.zone));
+  const relevant = unique([
+    ...discovered.filter((zone) => names.has(zone.name.toLowerCase())).map((zone) => zone.id),
+    ...groupZoneIds.filter((id) => names.has(id.split("/").at(-1)?.toLowerCase() ?? ""))
+  ]);
+  return Promise.all(relevant.map(async (zoneId) => {
+    const zone = zoneId.split("/").at(-1)?.toLowerCase() ?? "";
+    const recordNames = unique(expected.filter((item) => item.zone === zone).map((item) => item.record));
+    const [links, records] = await Promise.all([
+      armList(client, `${zoneId}/virtualNetworkLinks`, PRIVATE_DNS_API_VERSION),
+      Promise.all(recordNames.map((name) => readDnsRecord(client, zoneId, name)))
+    ]);
+    const linkedVnets = unique(links.flatMap(({ properties: p }) => (!p?.virtualNetworkLinkState || p.virtualNetworkLinkState === "Completed") && (!p?.provisioningState || p.provisioningState === "Succeeded") ? [p?.virtualNetwork?.id] : []));
+    return {
+      zone,
+      zoneId,
+      linkedVnets,
+      linkedToIntegrationVnet: has(linkedVnets, integration?.vnetId),
+      linkedPeeredVnets: (integration?.peeredVnets ?? []).filter((id) => has(linkedVnets, id)),
+      records: records.filter((record2) => record2 !== void 0)
+    };
+  }));
+}
+function dnsFindings(expected, dns, integrated) {
+  return expected.flatMap(({ zone, record: record2, outbound, endpointIps }) => {
+    const findings = [];
+    const candidates = dns.filter((d) => d.zone === zone);
+    const fqdn = `${record2}.${zone}`;
+    if (!candidates.length) return [{ code: "PrivateDnsZoneMissing", severity: "warning", message: `No Azure Private DNS zone was found for ${fqdn}.`, fix: "Verify the private DNS zone or equivalent custom DNS is available to the calling network." }];
+    const direct = candidates.filter((d) => d.linkedToIntegrationVnet);
+    if (outbound && integrated && !direct.length) {
+      const peer = candidates.some((d) => d.linkedPeeredVnets.length);
+      findings.push({
+        code: "PrivateDnsZoneNotLinked",
+        severity: "warning",
+        message: `${zone} is not linked to the integration VNet.${peer ? " A peered VNet is linked, but peering alone does not provide private DNS resolution." : ""}`,
+        fix: "Link the integration VNet, or verify its DNS servers forward to a resolver in a linked VNet."
+      });
+    }
+    const applicable = outbound && direct.length ? direct : candidates;
+    const expectedIps = unique(endpointIps.flat());
+    const observed = applicable.flatMap((item) => item.records.filter((r) => has([record2], r.name) && r.ips.length));
+    if (!observed.length) {
+      findings.push({ code: "PrivateDnsRecordMissing", severity: "warning", message: `No A record was found for ${fqdn} in the applicable zones.`, fix: "Check the private endpoint DNS zone group or add the appropriate private A record through your DNS configuration." });
+    } else if (expectedIps.length && !observed.some((r) => r.ips.some((ip) => has(expectedIps, ip)) && (endpointIps.some((ips) => !ips.length) || r.ips.every((ip) => has(expectedIps, ip))))) {
+      findings.push({ code: "PrivateDnsAddressMismatch", severity: "warning", message: `A record addresses for ${fqdn} (${unique(observed.flatMap((r) => r.ips)).join(", ")}) do not match the endpoint NIC addresses (${expectedIps.join(", ")}).`, fix: "Verify the intended endpoint and reconcile the A record with its NIC addresses." });
+    }
+    return findings;
+  });
+}
+function dependencyFindings(app, targets) {
+  const findings = [];
+  for (const target of targets) {
+    const disabled = publicAccessDisabled(target.publicNetworkAccess);
+    const restricted = disabled || target.defaultAction?.toLowerCase() === "deny";
+    if (!restricted) continue;
+    const integration = app.integration;
+    if (!integration) findings.push({ code: "PrivateDependencyWithoutIntegration", severity: "warning", message: `${target.kind} ${target.name} restricts public access, but the app has no VNet integration.`, fix: "Verify the app has a permitted route, such as VNet integration to a network that can reach the private endpoint." });
+    const subnetRule = !disabled && integration && subnetAllowed(target.networkAcls, integration.subnetId);
+    const serviceEndpoint = subnetRule && integration.serviceEndpoints.some((service) => target.kind === "storage" ? /^Microsoft\.Storage(?:\.Global)?$/i.test(service) : /^Microsoft\.KeyVault$/i.test(service));
+    const groups = unique(target.privateEndpoints.filter(approved).flatMap((endpoint) => endpoint.groupIds));
+    if (!serviceEndpoint) {
+      for (const group of unique(target.requirements.map((requirement) => requirement.group))) {
+        if (has(groups, group)) continue;
+        findings.push({
+          code: target.kind === "storage" ? "StoragePrivateEndpointMissing" : "KeyVaultPrivateEndpointMissing",
+          severity: "warning",
+          message: `${target.name} restricts public access and has no approved ${group} private endpoint.`,
+          fix: "Verify the required service has a reachable private endpoint or an allowed public-endpoint route where public access is enabled."
+        });
+      }
+    }
+    if (target.kind === "storage" && target.requirements.some((r) => r.role === "host") && !serviceEndpoint) {
+      const conditional = ["queue", "table"].filter((group) => !has(groups, group) && !target.requirements.some((r) => r.group === group));
+      if (conditional.length) findings.push({ code: "HostStorageSubservices", severity: "info", message: `${target.name} has no approved private endpoint for ${conditional.join(" or ")}. These services may be required by triggers or extensions.`, fix: "Check the deployed functions and extensions before adding endpoints." });
+    }
+    if (target.requirements.some((r) => r.role === "content") && !app.contentShareVnetRouting && !app.legacyContentOverrideVnet) {
+      findings.push({ code: "ContentShareVnetRouting", severity: "warning", message: `The Azure Files content share in ${target.name} is restricted, but content share traffic is not configured to use the VNet.`, fix: "Verify outboundVnetRouting.contentShareTraffic (or allTraffic) and the legacy vnetContentShareEnabled / WEBSITE_CONTENTOVERRIDEVNET settings." });
+    }
+    if (target.requirements.some((r) => r.role === "deployment") && (!integration || !serviceEndpoint && !has(groups, "blob"))) {
+      findings.push({ code: "FlexDeploymentStorageReachability", severity: "warning", message: `Flex deployment storage ${target.name} may be unreachable.`, fix: "Verify integrated VNet access to the deployment blob endpoint, private DNS or service endpoint rules, and deployment identity permissions." });
+    }
+  }
+  return findings;
+}
+async function inspectNetwork(client, args, apiVersion) {
+  const target = await appTarget(client, args, EXIT.precheck);
+  let site;
+  try {
+    site = await client.arm("GET", target.id, WEB_API_VERSION);
+  } catch (error) {
+    if (error instanceof AzureError && [401, 404].includes(error.httpStatus)) {
+      throw new ToolError(EXIT.precheck, `Could not read ${target.label}: ${error.httpStatus}.`, { next: ["Verify Azure login and that the Function App or slot exists."] });
+    }
+    throw error;
+  }
+  const findings = [];
+  const [config, settings, integration, appEndpoints] = await Promise.all([
+    client.arm("GET", `${target.id}/config/web`, WEB_API_VERSION),
+    listSettings(client, target).then((result3) => result3.properties ?? {}),
+    readIntegration(client, target.id, site, apiVersion),
+    armList(client, `${target.id}/privateEndpointConnections`, WEB_API_VERSION).then((connections) => readEndpoints(client, target.id, connections, apiVersion))
+  ]);
+  const p = site.properties;
+  const deploymentUri = p.functionAppConfig?.deployment?.storage?.value;
+  const targets = await readTargets(client, dependencies(settings, deploymentUri), apiVersion, findings);
+  if (settings.AzureWebJobsStorage && !storageConnectionAccount(settings.AzureWebJobsStorage)) {
+    findings.push({ code: "HostStorageNotResolved", severity: "info", message: "The host storage connection setting does not expose a storage account name.", fix: "Verify the account behind the connection without reading or printing the secret." });
+  }
+  const app = {
+    id: target.id,
+    publicNetworkAccess: p.publicNetworkAccess ?? null,
+    vnetRouteAllEnabled: p.vnetRouteAllEnabled ?? config.properties.vnetRouteAllEnabled ?? (settings.WEBSITE_VNET_ROUTE_ALL === void 0 ? void 0 : /^(1|true)$/i.test(settings.WEBSITE_VNET_ROUTE_ALL)),
+    outboundVnetRouting: p.outboundVnetRouting,
+    contentShareVnetRouting: p.outboundVnetRouting?.allTraffic || (p.outboundVnetRouting?.contentShareTraffic ?? p.vnetContentShareEnabled),
+    legacyContentOverrideVnet: /^(1|true)$/i.test(settings.WEBSITE_CONTENTOVERRIDEVNET ?? ""),
+    flexRoutesAllTraffic: Boolean(p.functionAppConfig && integration),
+    accessRestrictions: accessRestrictions(config),
+    integration,
+    privateEndpoints: appEndpoints
+  };
+  const allEndpoints = [...appEndpoints, ...targets.flatMap((item) => item.privateEndpoints)];
+  const records = expectDns(target.slot ? `${target.name}-${target.slot}` : target.name, appEndpoints, targets);
+  const dns = await readDns(
+    client,
+    [target.id, ...integration ? [integration.subnetId] : [], ...targets.map((item) => item.id), ...allEndpoints.map((item) => item.id)],
+    records,
+    allEndpoints.flatMap((item) => item.dnsZoneIds),
+    integration
+  );
+  for (const endpoint of allEndpoints) {
+    if (!approved(endpoint)) findings.push({ code: "PrivateEndpointNotApproved", severity: "warning", message: `Private endpoint ${endpoint.id} is not confirmed approved (${endpoint.connectionState ?? "unknown"}).`, fix: "Verify the private endpoint connection state on the target resource." });
+    else if (!endpoint.ips.length) findings.push({ code: "PrivateEndpointAddressUnknown", severity: "warning", message: `No private IP was found for ${endpoint.id}.`, fix: "Verify the endpoint NIC IP configuration before checking private DNS." });
+  }
+  findings.push(...dependencyFindings(app, targets), ...dnsFindings(records, dns, Boolean(integration)));
+  const data = { app, targets, dns, findings };
+  return {
+    summary: `${target.label}: ${integration ? "VNet integrated" : "no VNet integration"}, ${allEndpoints.length} private endpoint(s), ${dns.length} relevant DNS zone(s), ${findings.length} finding(s).`,
+    data,
+    findings,
+    next: ["Use `docs get networking/diagnose-connectivity-r0` for follow-up. ARM configuration does not prove DNS resolution or connectivity from a caller."]
+  };
+}
+
 // src/tools/app/commands/network.ts
 var NETWORK_API_VERSION = "2024-05-01";
 var PROVIDER_API_VERSION = "2021-04-01";
@@ -5158,9 +6359,10 @@ function formatIp(value) {
   return [24, 16, 8, 0].map((shift) => value >>> shift & 255).join(".");
 }
 function findFreePrefix(spaces, used, length) {
-  const taken = used.map(cidr);
+  const ipv4 = (prefix) => !prefix.includes(":");
+  const taken = used.filter(ipv4).map(cidr);
   const size = 2 ** (32 - length);
-  for (const space of spaces.map(cidr)) {
+  for (const space of spaces.filter(ipv4).map(cidr)) {
     if (space.length > length) continue;
     for (let start = space.start; start + size - 1 <= space.end; start += size) {
       const end = start + size - 1;
@@ -5265,6 +6467,12 @@ async function chooseSubnet(args, context, app, site, rule) {
 }
 var networkCommands = [
   {
+    name: "network inspect",
+    usage: "network inspect --app <name|id> [--slot <s>]",
+    description: "Read VNet integration, app and dependency private endpoints, private DNS links and records, and configuration mismatches (R0).",
+    handler: (args, { client }) => inspectNetwork(client, args, NETWORK_API_VERSION)
+  },
+  {
     name: "vnet integrate",
     usage: "vnet integrate --app <name|id> [--slot <s>] (--subnet <subnet-id> | --vnet <vnet-id|name> --create-subnet [--subnet-name snet-functions] | --create-vnet [--vnet-name <name>] [--address-space <cidr, default: first free private /16>]) [--approve]",
     description: "Connect the app to a VNet subnet for outbound traffic: checks region, size, delegation, and providers, creates what is missing, integrates, and verifies.",
@@ -5285,6 +6493,8 @@ var networkCommands = [
       }
       const errors = choice.findings.filter((finding) => finding.severity === "error");
       if (errors.length) throw new ToolError(EXIT.precheck, `Pre-check failed: ${errors.map((finding) => finding.code).join(", ")}.`, { findings: choice.findings });
+      const storageFindings = await inspectStorageFirewall(client, app, site, choice.subnetId);
+      const storageBlocked = storageFindings.some((finding) => finding.code === "StorageBlocksSubnet");
       const steps = [];
       if (rule.needsAppProvider) {
         const provider = await client.arm("GET", `/subscriptions/${app.subscriptionId}/providers/Microsoft.App`, PROVIDER_API_VERSION);
@@ -5299,7 +6509,7 @@ var networkCommands = [
         impact: `${current ? `Move ${app.label} from ${current} to` : `Integrate ${app.label} with`} ${choice.subnetId}. The app restarts; outbound traffic goes through the VNet${hostingPlan === "FlexConsumption" ? " (all traffic on Flex Consumption)" : ""}. Storage and other dependencies must stay reachable from the subnet (NSG, route table, private DNS).`,
         steps,
         rollback: current ? `vnet integrate ${app.ref} --subnet ${current}` : `vnet remove ${app.ref}`
-      }, choice.findings);
+      }, [...choice.findings, ...storageFindings]);
       const check = `app inspect ${app.ref}`;
       for (const step2 of steps) {
         if (step2.action === "register Microsoft.App") {
@@ -5316,7 +6526,7 @@ var networkCommands = [
       }
       const after = await client.arm("GET", app.id, WEB_API_VERSION);
       const verified = sameId(after.properties.virtualNetworkSubnetId, choice.subnetId);
-      const host = verified ? await waitFor(() => tryRead(() => readHostStatus(client, app)), (status) => status.state === "Running", { sleep: context.sleep, waitMs: HOST_WAIT_MS, intervalMs: 1e4 }) : void 0;
+      const host = verified && !storageBlocked ? await waitFor(() => tryRead(() => readHostStatus(client, app)), (status) => status.state === "Running", { sleep: context.sleep, waitMs: HOST_WAIT_MS, intervalMs: 1e4 }) : void 0;
       const findings = [];
       if (!verified) findings.push({ severity: "warning", code: "IntegrationNotVerified", message: "virtualNetworkSubnetId does not match yet.", fix: "Run `app inspect` in a minute. Do not resend." });
       if (host && !host.done) {
@@ -5324,9 +6534,9 @@ var networkCommands = [
       }
       return {
         summary: verified ? `${app.label} is integrated with ${choice.subnetId}${host?.done ? " and the host is Running" : ""}.` : `${app.label}: the integration request succeeded but the app does not show the subnet yet.`,
-        data: { verified, hostState: host?.value?.state, subnetId: choice.subnetId, steps: steps.map((step2) => step2.action) },
-        findings: [...choice.findings.filter((item) => item.severity === "info"), ...findings],
-        next: host?.done ? [] : ["Check the app still starts: `host status`, then `logs query --preset errors --since 15m`."]
+        data: { verified, hostState: host?.value?.state, ...storageBlocked ? { hostWaitSkipped: "storage-firewall" } : {}, subnetId: choice.subnetId, steps: steps.map((step2) => step2.action) },
+        findings: [...choice.findings.filter((item) => item.severity === "info"), ...storageFindings, ...findings],
+        next: storageBlocked ? ["Open the storage path using a service endpoint and subnet rule or a private endpoint and private DNS zone. Check with `network inspect`, then run `host status`."] : host?.done ? [] : ["Check the app still starts: `host status`, then `logs query --preset errors --since 15m`."]
       };
     }
   },
@@ -5362,7 +6572,7 @@ var networkCommands = [
 
 // src/tools/app/commands/rest.ts
 import { existsSync as existsSync10 } from "node:fs";
-import { join as join11 } from "node:path";
+import { join as join13 } from "node:path";
 var METHODS = /* @__PURE__ */ new Set(["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"]);
 var MAX_OUTPUT_CHARS = 8e4;
 function resolveTarget(raw) {
@@ -5426,27 +6636,58 @@ async function readBody(args, context) {
     throw new ToolError(EXIT.usage, `--body-file ${source2} is not valid JSON.`);
   }
 }
-function buildUrl2(target, args, method, context) {
-  const params = [];
-  for (const pair of listFlag(args, "query")) {
+function queryParams(pairs) {
+  return pairs.map((pair) => {
     const eq = pair.indexOf("=");
     if (eq <= 0) throw new ToolError(EXIT.usage, `--query must look like name=value, got "${pair}".`);
-    params.push(`${encodeURIComponent(pair.slice(0, eq))}=${encodeURIComponent(pair.slice(eq + 1))}`);
-  }
+    return `${encodeURIComponent(pair.slice(0, eq))}=${encodeURIComponent(pair.slice(eq + 1))}`;
+  });
+}
+function buildUrl2(target, method, context, explicitVersion, params) {
   const hasVersion = /[?&]api-version=/i.test(target.url);
   if (target.kind === "arm" && !hasVersion) {
-    const explicit = stringFlag(args, "api-version");
-    const indexPath = join11(context.referencesDir, "api-index.json");
-    const version = explicit ?? (existsSync10(indexPath) ? lookupApiVersion(loadApiIndex(indexPath).operations, method, target.path) : void 0);
+    const indexPath = join13(context.referencesDir, "api-index.json");
+    const version = explicitVersion ?? (existsSync10(indexPath) ? lookupApiVersion(loadApiIndex(indexPath).operations, method, target.path) : void 0);
     if (!version) {
       throw new ToolError(EXIT.usage, `No pinned api-version for ${target.path}. Pass --api-version.`, {
         next: ["Find the operation and its version with `api find <words>`."]
       });
     }
-    params.unshift(`api-version=${encodeURIComponent(version)}`);
+    params = [`api-version=${encodeURIComponent(version)}`, ...params];
   }
   if (params.length === 0) return target.url;
   return `${target.url}${target.url.includes("?") ? "&" : "?"}${params.join("&")}`;
+}
+async function sendWrite(context, method, url, target, body, waitSeconds) {
+  const display = scrubText(url.replace(ARM_ENDPOINT, ""));
+  let response;
+  try {
+    response = await context.client.send(method, url, target.resource, { body, idempotent: false });
+  } catch (error) {
+    if (isOutcomeUnknown(error)) throw outcomeUnknown(error, `${method} ${display}`, "changes --app <app> --since 15m` or `rest GET <resource>");
+    throw error;
+  }
+  const resourceUrl = target.kind === "arm" && (method === "PUT" || method === "PATCH") ? url : void 0;
+  const result3 = await context.client.poll(response, target.resource, waitSeconds * 1e3, resourceUrl);
+  const operationStatus2 = result3.pollUrl || !result3.done ? result3.status : void 0;
+  if (!result3.done) {
+    return {
+      status: response.status,
+      operationStatus: operationStatus2,
+      body: response.body,
+      pending: {
+        severity: "warning",
+        code: "OperationPending",
+        message: result3.pollUrl ? `Still running after ${waitSeconds}s.` : "Not confirmed complete; Azure did not provide a polling endpoint.",
+        fix: result3.pollUrl ? `Check later with \`rest GET ${scrubText(result3.pollUrl)}\`. Do not resend the write.` : "Check the resource later. Do not resend the write."
+      }
+    };
+  }
+  if (result3.status !== "Succeeded") {
+    throw new ToolError(EXIT.azure, `${method} ${display} finished with status ${result3.status}.`, { data: redactResponse(target.path, result3.body) });
+  }
+  const finalBody = result3.body !== void 0 && result3.pollUrl && !response.headers["azure-asyncoperation"] ? result3.body : response.body;
+  return { status: response.status, operationStatus: operationStatus2, body: finalBody };
 }
 function fitOutput(body) {
   const size = JSON.stringify(body ?? null).length;
@@ -5470,6 +6711,25 @@ function fitOutput(body) {
     findings: [{ severity: "info", code: "Truncated", message: `The response is ${size} characters; output was cut.`, fix: "Request a narrower path or fewer properties." }]
   };
 }
+function parseBatch(text, source2) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new ToolError(EXIT.usage, `--file ${source2} is not valid JSON.`);
+  }
+  if (!Array.isArray(raw) || raw.length === 0) throw new ToolError(EXIT.usage, `--file ${source2} must be a non-empty JSON array of steps.`);
+  return raw.map((item, index) => {
+    const step2 = item ?? {};
+    const method = typeof step2.method === "string" ? step2.method.toUpperCase() : "";
+    const valid = METHODS.has(method) && typeof step2.path === "string" && (step2.apiVersion === void 0 || typeof step2.apiVersion === "string") && (step2.query === void 0 || Array.isArray(step2.query) && step2.query.every((pair) => typeof pair === "string"));
+    if (!valid) throw new ToolError(EXIT.usage, `Batch step ${index + 1} needs {"method": "PUT|PATCH|POST|DELETE|GET", "path": "<arm-path|https-url>"} with optional "apiVersion", "query": ["name=value"], and "body".`);
+    return { method, path: step2.path, apiVersion: step2.apiVersion, query: step2.query, body: step2.body };
+  });
+}
+function stepRef(step2) {
+  return { method: step2.method, path: step2.display };
+}
 var restCommands = [
   {
     name: "rest",
@@ -5484,46 +6744,89 @@ var restCommands = [
       const target = resolveTarget(rawUrl);
       const read = isReadRequest(method, target.path);
       const body = await readBody(args, context);
-      const url = buildUrl2(target, args, method, context);
+      const url = buildUrl2(target, method, context, stringFlag(args, "api-version"), queryParams(listFlag(args, "query")));
       const display = scrubText(url.replace(ARM_ENDPOINT, ""));
-      const waitSeconds = read ? 0 : intFlag(args, "wait", 120, 1800);
-      if (!read) {
-        const plan = { risk: method === "DELETE" ? "R2" : "R1", impact: `${method} ${display}`, steps: [{ action: "request", method, url: display, body }] };
-        requireApproval(args, `rest ${method} ${rawUrl}`, plan, planFindings(method, target.path));
+      if (read) {
+        const response = await context.client.send(method, url, target.resource, { body, idempotent: true });
+        const fitted2 = fitOutput(redactResponse(target.path, response.body));
+        return { summary: `${method} ${display} -> ${response.status}.`, data: { status: response.status, body: fitted2.body }, findings: fitted2.findings, next: [] };
       }
-      let response;
-      try {
-        response = await context.client.send(method, url, target.resource, { body, idempotent: read });
-      } catch (error) {
-        if (!read && isOutcomeUnknown(error)) throw outcomeUnknown(error, `${method} ${display}`, "changes --app <app> --since 15m` or `rest GET <resource>");
-        throw error;
+      const plan = { risk: method === "DELETE" ? "R2" : "R1", impact: `${method} ${display}`, steps: [{ action: "request", method, url: display, body }] };
+      requireApproval(args, `rest ${method} ${rawUrl}`, plan, planFindings(method, target.path));
+      const outcome = await sendWrite(context, method, url, target, body, intFlag(args, "wait", 120, 1800));
+      const fitted = fitOutput(redactResponse(target.path, outcome.body));
+      return {
+        summary: `${method} ${display} -> ${outcome.status}${outcome.operationStatus ? ` (${outcome.operationStatus})` : ""}.`,
+        data: { status: outcome.status, operationStatus: outcome.operationStatus, body: fitted.body },
+        findings: [...outcome.pending ? [outcome.pending] : [], ...fitted.findings],
+        next: boolFlag(args, "lean") ? [] : ["Verify the change with one GET of the resource; do not repeat the write."]
+      };
+    }
+  },
+  {
+    name: "rest batch",
+    usage: "rest batch --file <file|-> [--approve] [--wait 300]",
+    description: "Run several dependent REST writes (for example subnet, private endpoint, DNS zone, zone link, DNS zone group, public access off) with one approval. The file is a JSON array of {method, path, apiVersion?, query?, body?}. Steps run in order; each long-running write finishes before the next starts. Stops at the first failure and reports completed and not-run steps.",
+    handler: async (args, context) => {
+      const source2 = stringFlag(args, "file");
+      if (!source2 || args.positionals.length > 0) throw new ToolError(EXIT.usage, "Usage: rest batch --file <file|->.");
+      const steps = parseBatch(await context.readInput(source2), source2).map((step2) => {
+        const target = resolveTarget(step2.path);
+        const url = buildUrl2(target, step2.method, context, step2.apiVersion, queryParams(step2.query ?? []));
+        return { ...step2, target, url, display: scrubText(url.replace(ARM_ENDPOINT, "")) };
+      });
+      const writes = steps.filter((step2) => !isReadRequest(step2.method, step2.target.path));
+      if (writes.length > 0) {
+        const plan = {
+          risk: writes.some((step2) => step2.method === "DELETE") ? "R2" : "R1",
+          impact: `${writes.length} write(s) in order: ${writes.map((step2) => `${step2.method} ${step2.display.split("?")[0].split("/").slice(-2).join("/")}`).join(", ")}`,
+          steps: steps.map((step2) => ({ action: "request", method: step2.method, url: step2.display, body: step2.body }))
+        };
+        requireApproval(args, "rest batch --file <file>", plan, writes.flatMap((step2) => planFindings(step2.method, step2.target.path)));
       }
-      const findings = [];
-      let finalBody = response.body;
-      let operationStatus2;
-      if (!read) {
-        const resourceUrl = target.kind === "arm" && (method === "PUT" || method === "PATCH") ? url : void 0;
-        const result3 = await context.client.poll(response, target.resource, waitSeconds * 1e3, resourceUrl);
-        if (result3.pollUrl || !result3.done) operationStatus2 = result3.status;
-        if (!result3.done) {
-          findings.push({
-            severity: "warning",
-            code: "OperationPending",
-            message: result3.pollUrl ? `Still running after ${waitSeconds}s.` : "Not confirmed complete; Azure did not provide a polling endpoint.",
-            fix: result3.pollUrl ? `Check later with \`rest GET ${scrubText(result3.pollUrl)}\`. Do not resend the write.` : "Check the resource later. Do not resend the write."
+      const waitSeconds = intFlag(args, "wait", 300, 1800);
+      const completed = [];
+      for (const [index, step2] of steps.entries()) {
+        let pending;
+        try {
+          if (isReadRequest(step2.method, step2.target.path)) {
+            const response = await context.client.send(step2.method, step2.url, step2.target.resource, { body: step2.body, idempotent: true });
+            completed.push({ ...stepRef(step2), status: response.status });
+          } else {
+            const outcome = await sendWrite(context, step2.method, step2.url, step2.target, step2.body, waitSeconds);
+            pending = outcome.pending;
+            if (!pending) completed.push({ ...stepRef(step2), status: outcome.status, operationStatus: outcome.operationStatus });
+          }
+        } catch (error) {
+          const failure = error instanceof ToolError ? error : new ToolError(EXIT.azure, String(error));
+          const notRun = steps.slice(index + 1).map(stepRef);
+          if (failure.options.findings?.some((finding) => finding.code === "OutcomeUnknown")) {
+            throw new ToolError(failure.exitCode, `Batch stopped at step ${index + 1} of ${steps.length}: ${failure.message}`, {
+              data: { completed, unknown: stepRef(step2), notRun },
+              findings: failure.options.findings,
+              next: [...failure.options.next ?? [], "Read the unknown step's resource first. Include that step in a new batch only if the read shows the change is missing; then add the not-run steps."]
+            });
+          }
+          throw new ToolError(failure.exitCode, `Batch stopped at step ${index + 1} of ${steps.length}: ${failure.message}`, {
+            data: { completed, failed: { ...stepRef(step2), error: failure.message, detail: failure.options.data }, notRun },
+            findings: failure.options.findings,
+            next: [...failure.options.next ?? [], "Fix the failed step, then rerun a batch with only the failed and not-run steps. Completed steps are already applied."]
           });
-        } else if (result3.status !== "Succeeded") {
-          throw new ToolError(EXIT.azure, `${method} ${display} finished with status ${result3.status}.`, { data: redactResponse(target.path, result3.body) });
-        } else if (result3.body !== void 0 && result3.pollUrl && !response.headers["azure-asyncoperation"]) {
-          finalBody = result3.body;
+        }
+        if (pending) {
+          return {
+            summary: `Batch paused at step ${index + 1} of ${steps.length}: the write is still running.`,
+            data: { completed, pending: stepRef(step2), notRun: steps.slice(index + 1).map(stepRef) },
+            findings: [pending],
+            next: ["Do not resend the pending write. Check it until it reports Succeeded, then run a batch with only the not-run steps. If it fails, fix it and include it again."]
+          };
         }
       }
-      const fitted = fitOutput(redactResponse(target.path, finalBody));
       return {
-        summary: `${method} ${display} -> ${response.status}${operationStatus2 ? ` (${operationStatus2})` : ""}.`,
-        data: { status: response.status, operationStatus: operationStatus2, body: fitted.body },
-        findings: [...findings, ...fitted.findings],
-        next: read || boolFlag(args, "lean") ? [] : ["Verify the change with one GET of the resource; do not repeat the write."]
+        summary: `${completed.length} of ${steps.length} steps succeeded.`,
+        data: { completed },
+        findings: [],
+        next: boolFlag(args, "lean") ? [] : ["Verify the end state with one read (for example `app inspect` or one `rest GET`); do not repeat the writes."]
       };
     }
   }
@@ -5703,7 +7006,7 @@ var slotsCommands = [
 
 // src/tools/app/commands/templates.ts
 import { existsSync as existsSync11, mkdirSync as mkdirSync4, readdirSync as readdirSync7, writeFileSync as writeFileSync5 } from "node:fs";
-import { dirname as dirname2, join as join12, relative as relative4, resolve as resolve6, sep as sep2 } from "node:path";
+import { dirname as dirname2, join as join14, relative as relative5, resolve as resolve7, sep as sep3 } from "node:path";
 
 // src/tools/app/tarball.ts
 import { gunzipSync as gunzipSync2 } from "node:zlib";
@@ -5727,9 +7030,9 @@ function paxPath(data) {
     if (space === -1) break;
     const length = Number(data.subarray(offset, space).toString("utf-8"));
     if (!Number.isInteger(length) || length <= 0) break;
-    const record = data.subarray(space + 1, offset + length - 1).toString("utf-8");
-    const eq = record.indexOf("=");
-    if (eq !== -1 && record.slice(0, eq) === "path") path = record.slice(eq + 1);
+    const record2 = data.subarray(space + 1, offset + length - 1).toString("utf-8");
+    const eq = record2.indexOf("=");
+    if (eq !== -1 && record2.slice(0, eq) === "path") path = record2.slice(eq + 1);
     offset += length;
   }
   return path;
@@ -5768,12 +7071,12 @@ function extractTarGz(archive, folder) {
     nextPath = void 0;
     if (type !== "0" && type !== "7") continue;
     const withoutTop = name.split("/").slice(1).join("/");
-    const relative5 = safeRelative(withoutTop);
-    if (!relative5) continue;
-    let path = relative5;
+    const relative6 = safeRelative(withoutTop);
+    if (!relative6) continue;
+    let path = relative6;
     if (prefix) {
-      if (!relative5.startsWith(`${prefix}/`)) continue;
-      path = relative5.slice(prefix.length + 1);
+      if (!relative6.startsWith(`${prefix}/`)) continue;
+      path = relative6.slice(prefix.length + 1);
     }
     files.push({ path, content: Buffer.from(data) });
     if (files.length > MAX_FILES2) throw new Error(`The template archive has more than ${MAX_FILES2} files.`);
@@ -5788,7 +7091,7 @@ var MANIFEST_SOURCES = [
 ];
 var HOSTED_SKILLS = "hosted-skills";
 var LIST_LIMIT = 40;
-var STAGE_ROOT = join12(".azure-functions", "templates");
+var STAGE_ROOT = join14(".azure-functions", "templates");
 var IGNORED_ENTRIES = /* @__PURE__ */ new Set([".git", ".azure-functions"]);
 var MANIFEST_LANGUAGES = {
   python: ["Python"],
@@ -5885,12 +7188,12 @@ function fillPlaceholders(files, language, version) {
 }
 function writeAll(target, files) {
   for (const file of files) {
-    const path = resolve6(target, file.path);
-    if (!path.startsWith(target + sep2)) throw new ToolError(EXIT.failed, `Refusing to write outside ${target}: ${file.path}`);
-    if (existsSync11(path)) throw new ToolError(EXIT.precheck, `${relative4(target, path)} already exists; nothing was overwritten.`);
+    const path = resolve7(target, file.path);
+    if (!path.startsWith(target + sep3)) throw new ToolError(EXIT.failed, `Refusing to write outside ${target}: ${file.path}`);
+    if (existsSync11(path)) throw new ToolError(EXIT.precheck, `${relative5(target, path)} already exists; nothing was overwritten.`);
   }
   for (const file of files) {
-    const path = resolve6(target, file.path);
+    const path = resolve7(target, file.path);
     mkdirSync4(dirname2(path), { recursive: true });
     writeFileSync5(path, file.content, { flag: "wx" });
   }
@@ -5906,24 +7209,24 @@ var templatesCommands = [
       `Hosted Skills templates are hidden; use the Hosted Skills skill for them. Shows ${LIST_LIMIT} rows unless --all.`
     ],
     handler: async (args, context) => {
-      const manifest = await fetchManifest(context.fetch);
+      const manifest2 = await fetchManifest(context.fetch);
       const lang = stringFlag(args, "lang");
       const languages2 = lang ? manifestLanguages(lang) : void 0;
       const resource = stringFlag(args, "resource")?.toLowerCase();
       const iac = stringFlag(args, "iac")?.toLowerCase();
       const words = (stringFlag(args, "search") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const matches = manifest.templates.filter((template) => (!languages2 || languages2.includes(template.language)) && (!resource || template.resource?.toLowerCase() === resource) && (!iac || template.iac?.toLowerCase() === iac) && words.every((word) => searchable(template).includes(word)));
+      const matches = manifest2.templates.filter((template) => (!languages2 || languages2.includes(template.language)) && (!resource || template.resource?.toLowerCase() === resource) && (!iac || template.iac?.toLowerCase() === iac) && words.every((word) => searchable(template).includes(word)));
       const hidden = matches.filter(isHostedSkills).length;
       const visible = matches.filter((template) => !isHostedSkills(template)).sort(byPriority);
       const shown = boolFlag(args, "all") ? visible : visible.slice(0, LIST_LIMIT);
       const findings = [];
       if (hidden) findings.push({ severity: "info", code: "HostedSkillsTemplatesHidden", message: `${hidden} Hosted Skills template(s) hidden; use the Hosted Skills skill for those.` });
       if (shown.length < visible.length) findings.push({ severity: "info", code: "Truncated", message: `Showing ${shown.length} of ${visible.length}; narrow with --lang, --resource, or --search, or pass --all.` });
-      const runtimeVersions = Object.fromEntries(Object.entries(manifest.runtimeVersions).filter(([name]) => !languages2 || languages2.includes(name)));
+      const runtimeVersions = Object.fromEntries(Object.entries(manifest2.runtimeVersions).filter(([name]) => !languages2 || languages2.includes(name)));
       return {
-        summary: `${visible.length} template(s) match (manifest ${manifest.version}).`,
+        summary: `${visible.length} template(s) match (manifest ${manifest2.version}).`,
         data: {
-          manifest: { version: manifest.version, source: manifest.source },
+          manifest: { version: manifest2.version, source: manifest2.source },
           runtimeVersions,
           templates: shown.map((template) => ({
             id: template.id,
@@ -5952,19 +7255,19 @@ var templatesCommands = [
     handler: async (args, context) => {
       const id = args.positionals[0];
       if (!id) throw new ToolError(EXIT.usage, "Missing template id. Run `templates list` to find one.");
-      const dir = resolve6(stringFlag(args, "dir") ?? process.cwd());
-      const manifest = await fetchManifest(context.fetch);
-      const template = manifest.templates.find((entry) => entry.id === id);
+      const dir = resolve7(stringFlag(args, "dir") ?? process.cwd());
+      const manifest2 = await fetchManifest(context.fetch);
+      const template = manifest2.templates.find((entry) => entry.id === id);
       if (!template) {
-        throw new ToolError(EXIT.usage, `Unknown template "${id}". Use an id from \`templates list\`.`, { data: suggestions(manifest.templates, id) });
+        throw new ToolError(EXIT.usage, `Unknown template "${id}". Use an id from \`templates list\`.`, { data: suggestions(manifest2.templates, id) });
       }
       const staged = boolFlag(args, "stage") || hasContent(dir);
-      const target = staged ? join12(dir, STAGE_ROOT, template.id) : dir;
+      const target = staged ? join14(dir, STAGE_ROOT, template.id) : dir;
       if (staged && existsSync11(target)) {
-        throw new ToolError(EXIT.precheck, `${relative4(dir, target)} already exists from an earlier run.`, { next: [`Merge from that copy, or delete ${target} and rerun.`] });
+        throw new ToolError(EXIT.precheck, `${relative5(dir, target)} already exists from an earlier run.`, { next: [`Merge from that copy, or delete ${target} and rerun.`] });
       }
       const findings = [];
-      const versions = manifest.runtimeVersions[template.language] ?? {};
+      const versions = manifest2.runtimeVersions[template.language] ?? {};
       const runtimeVersion = stringFlag(args, "runtime-version") ?? versions.default;
       if (runtimeVersion && versions.deprecated?.includes(runtimeVersion)) {
         findings.push({ severity: "warning", code: "RuntimeVersionDeprecated", message: `${template.language} ${runtimeVersion} is deprecated on Azure Functions.`, fix: `Use ${versions.default ?? "a supported version"}.` });
@@ -5978,10 +7281,10 @@ var templatesCommands = [
       const dryRun = boolFlag(args, "dry-run");
       if (!dryRun) {
         mkdirSync4(target, { recursive: true });
-        writeAll(resolve6(target), files);
+        writeAll(resolve7(target), files);
         if (staged) {
-          const source2 = { id: template.id, repositoryUrl: template.repositoryUrl, gitRef: template.gitRef, folderPath: template.folderPath, manifestVersion: manifest.version, fetchedAt: context.now().toISOString() };
-          writeFileSync5(join12(target, ".template.json"), `${JSON.stringify(source2, null, 2)}
+          const source2 = { id: template.id, repositoryUrl: template.repositoryUrl, gitRef: template.gitRef, folderPath: template.folderPath, manifestVersion: manifest2.version, fetchedAt: context.now().toISOString() };
+          writeFileSync5(join14(target, ".template.json"), `${JSON.stringify(source2, null, 2)}
 `);
         }
       }
@@ -6006,7 +7309,7 @@ var templatesCommands = [
 ];
 
 // src/tools/app/cli.ts
-var COMMANDS = [...envCommands, ...templatesCommands, ...localCommands, ...infraCommands, ...deployCommands, ...docsCommands, ...readCommands, ...checkCommands, ...monitorCommands, ...logStreamCommands, ...invokeCommands, ...settingsCommands, ...opsCommands, ...deleteCommands, ...slotsCommands, ...networkCommands, ...restCommands];
+var COMMANDS = [...envCommands, ...templatesCommands, ...localCommands, ...infraCommands, ...deployCommands, ...docsCommands, ...readCommands, ...checkCommands, ...migrateCommands, ...monitorCommands, ...logStreamCommands, ...invokeCommands, ...settingsCommands, ...opsCommands, ...deleteCommands, ...slotsCommands, ...networkCommands, ...restCommands];
 var BOOLEAN_FLAGS = /* @__PURE__ */ new Set(["lean", "help", "approve", "all", "full", "create-subnet", "create-vnet", "connection-string", "sticky", "stage", "dry-run", "start-azurite", "keep-azurite", "no-install", "offline", "delete-empty-plan"]);
 var FALLBACK = [
   "Fall back to REST now: `docs search <task>` then `docs get <id>` for a recipe, `api find <words>` for the operation, then `rest <METHOD> <path>`.",
@@ -6026,11 +7329,13 @@ function findCommand(positionals) {
   }
   return void 0;
 }
-var GLOBAL_FLAGS = ["lean", "help"];
-var APP_FLAGS = ["slot", "resource-group", "subscription"];
-function allowedFlags(spec) {
-  const named = [...spec.usage.matchAll(/--([a-z][a-z0-9-]*)/g)].map((match) => match[1]);
-  return /* @__PURE__ */ new Set([...GLOBAL_FLAGS, ...named, ...named.includes("app") ? APP_FLAGS : []]);
+var GLOBAL_FLAGS = { lean: "[--lean]", help: "[--help]" };
+var APP_FLAGS = { slot: "[--slot <name>]", "resource-group": "[--resource-group <name>]", subscription: "[--subscription <id>]" };
+function namedFlags(spec) {
+  return [...spec.usage.matchAll(/--([a-z][a-z0-9-]*)/g)].map((match) => match[1]);
+}
+function commonFlags(named) {
+  return named.includes("app") ? { ...GLOBAL_FLAGS, ...APP_FLAGS } : GLOBAL_FLAGS;
 }
 function distance(a, b) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
@@ -6046,7 +7351,8 @@ function distance(a, b) {
   return row[b.length];
 }
 function checkFlags(spec, flags) {
-  const allowed = allowedFlags(spec);
+  const named = namedFlags(spec);
+  const allowed = /* @__PURE__ */ new Set([...Object.keys(commonFlags(named)), ...named]);
   const unknown = [...flags.keys()].filter((name) => !allowed.has(name));
   if (!unknown.length) return;
   const hints = unknown.map((name) => {
@@ -6072,7 +7378,13 @@ async function runCli(argv, deps) {
     }
     commandName = match.spec.name;
     if (args.flags.get("help") === true) {
-      return { exitCode: EXIT.ok, output: successEnvelope(commandName, { summary: match.spec.description, data: { usage: match.spec.usage, details: match.spec.details } }) };
+      return {
+        exitCode: EXIT.ok,
+        output: successEnvelope(commandName, {
+          summary: match.spec.description,
+          data: { usage: match.spec.usage, details: match.spec.details, commonFlags: Object.values(commonFlags(namedFlags(match.spec))).join(" ") }
+        })
+      };
     }
     checkFlags(match.spec, args.flags);
     const context = { client: new AzureClient(deps), run: deps.run ?? runCommand, platform: deps.platform ?? process.platform, local: deps.local ?? createLocalDeps(), referencesDir: deps.referencesDir, assetsDir: deps.assetsDir, now: deps.now, sleep: deps.sleep, fetch: deps.fetch, readInput: deps.readInput };
@@ -6118,7 +7430,7 @@ if (typeof fetch !== "function") {
 var result2 = await runCli(process.argv.slice(2), {
   fetch: (url, init) => fetch(url, init),
   getToken: createTokenProvider(),
-  sleep: (ms) => new Promise((resolve7) => setTimeout(resolve7, ms)),
+  sleep: (ms) => new Promise((resolve8) => setTimeout(resolve8, ms)),
   referencesDir,
   assetsDir,
   now: () => /* @__PURE__ */ new Date(),

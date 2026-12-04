@@ -4,24 +4,24 @@ Use this reference when a used binding changes version or execution model. Read 
 
 | Binding | Official reference |
 | --- | --- |
-| Blob Storage | [Blob extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-storage-blob) |
-| Queue Storage | [Queue extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-storage-queue) |
-| Tables | [Table extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-storage-table) |
-| Cosmos DB | [Cosmos DB extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cosmosdb-v2) |
-| Service Bus | [Service Bus extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-service-bus) |
-| Event Hubs | [Event Hubs extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-event-hubs) |
-| Event Grid | [Event Grid extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-event-grid) |
-| RabbitMQ | [RabbitMQ extension](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-rabbitmq) |
-| HTTP | [HTTP binding](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-http-webhook) |
-| Timer | [Timer binding](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-timer) |
+| Blob Storage | Blob extension (`docs get learn:functions-bindings-storage-blob`) |
+| Queue Storage | Queue extension (`docs get learn:functions-bindings-storage-queue`) |
+| Tables | Table extension (`docs get learn:functions-bindings-storage-table`) |
+| Cosmos DB | Cosmos DB extension (`docs get learn:functions-bindings-cosmosdb-v2`) |
+| Service Bus | Service Bus extension (`docs get learn:functions-bindings-service-bus`) |
+| Event Hubs | Event Hubs extension (`docs get learn:functions-bindings-event-hubs`) |
+| Event Grid | Event Grid extension (`docs get learn:functions-bindings-event-grid`) |
+| RabbitMQ | RabbitMQ extension (`docs get learn:functions-bindings-rabbitmq`) |
+| HTTP | HTTP binding (`docs get learn:functions-bindings-http-webhook`) |
+| Timer | Timer binding (`docs get learn:functions-bindings-timer`) |
 
-Select the language, model, and extension version on the page. For another binding, use [supported bindings](https://learn.microsoft.com/en-us/azure/azure-functions/functions-triggers-bindings#supported-bindings). For host compatibility, use [minimum extension versions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-versions#minimum-extension-versions).
+Select the language, model, and extension version on the page. For another binding, use supported bindings (`docs get learn:functions-triggers-bindings#supported-bindings`). For host compatibility, use minimum extension versions (`docs get learn:functions-versions#minimum-extension-versions`).
 
 ## Explicit extension projects
 
 An `extensions.csproj` can be a host-side project that builds explicitly registered
-binding extensions, not the function app. See [explicit installation of extensions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-register#explicitly-install-extensions)
-and [Core Tools extension installation](https://learn.microsoft.com/en-us/azure/azure-functions/functions-core-tools-reference#func-extensions-install).
+binding extensions, not the function app. See explicit installation of extensions (`docs get learn:functions-bindings-register#explicitly-install-extensions`)
+and Core Tools extension installation (`docs get learn:functions-core-tools-reference#func-extensions-install`).
 Run `check project --dir <folder>` and identify the project's role from the selected
 app's source, manifest, and available worker setting. The extension project's TFM
 and SDK reference do not prove the app's TFM, programming model, or an independent
@@ -41,28 +41,14 @@ transition. Read only the following sections for bindings used by the app.
 
 ### Cosmos DB extension 3 to 4
 
-Use the [migration guide](https://learn.microsoft.com/en-us/azure/azure-functions/migrate-cosmos-db-version-3-version-4)
-(updated 2026-09-02). Cosmos DB extension 3.x was retired on 31 August 2024 and no
-longer receives maintenance or support. Treat this transition as required, not
-optional. For `function.json` metadata:
-
-| Old property | New property |
-| --- | --- |
-| connectionStringSetting | connection |
-| collectionName | containerName |
-| leaseConnectionStringSetting | leaseConnection |
-| leaseCollectionName | leaseContainerName |
-| createLeaseCollectionIfNotExists | createLeaseContainerIfNotExists |
-| leasesCollectionThroughput | leasesContainerThroughput |
-| leaseCollectionPrefix | leaseContainerPrefix |
-
-Remove unsupported `useMultipleWriteLocations`, `checkpointInterval`, and
-`checkpointDocumentCount` options. Preserve database/container names,
+Use the migration guide (`docs get learn:migrate-cosmos-db-version-3-version-4`)
+(updated 2026-09-02). Treat this transition as required, not optional. For
+`function.json` renames and removals, read `docs get learn:migrate-cosmos-db-version-3-version-4#rename-the-binding-attributes-1`.
+Preserve database/container names,
 connection setting references, lease prefix and lease location. Do not
 reset checkpoints or create a new lease identity as an implicit migration.
-Output bindings no longer generate item IDs automatically; ensure each
-output document has an explicit `id`. Existing trigger/input business logic
-does not generally need a rewrite.
+For output bindings, check item ID generation (`docs get learn:migrate-cosmos-db-version-3-version-4#changes-to-item-id-generation`).
+Existing trigger/input business logic does not generally need a rewrite.
 
 Use the correct registration surface:
 
@@ -78,7 +64,7 @@ For Java, do not replace every annotation name with a JSON name. The
 still exposes `leaseConnectionStringSetting`; some old checkpoint members
 also remain in the library even though the extension removed those options.
 Check the installed library and the
-[language-specific trigger reference](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-cosmosdb-v2-trigger).
+language-specific trigger reference (`docs get learn:functions-bindings-cosmosdb-v2-trigger`).
 Do not edit generated Java metadata as the source of truth.
 
 With identity-based connections, automatic lease-container creation is
@@ -87,7 +73,7 @@ switch authentication or create resources as an implicit bundle update.
 
 ### Event Hubs extension 3/4 to 5/6
 
-Use the [version-specific host settings](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-event-hubs#hostjson-settings).
+Use the version-specific host settings (`docs get learn:functions-bindings-event-hubs#hostjson-settings`).
 For an old nested configuration, move
 `extensions.eventHubs.eventProcessorOptions.maxBatchSize` to
 `extensions.eventHubs.maxEventBatchSize`, and move nested `prefetchCount`
@@ -105,7 +91,7 @@ in a separately approved integration test.
 
 ### Event Grid extension 2 to 3
 
-Read [Considerations](https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-event-grid#considerations)
+Read Considerations (`docs get learn:functions-bindings-event-grid`)
 (page updated 2026-06-03). Extension 3 adds CloudEvents support; older
 versions do not support that schema. The .NET SDK binding types also change.
 For JavaScript, Python, Java and PowerShell, inspect the actual event

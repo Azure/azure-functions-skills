@@ -8,7 +8,9 @@ wait. A request for a report or plan does not authorize code changes.
 
 ## Steps
 
-1. Inspect the current state. Local: `check project --dir <folder>` and read the project files.
+1. Inspect the current state. For a local C# in-process migration, run
+   `migrate scan --dir <folder>` first and use its checklist. For other local migrations,
+   run `check project --dir <folder>` and read the project files.
    Deployed: `check app --app <app>` and `app inspect --app <app>`. Use `lifecycle --lang <l>` to pick a
    supported target; do not take versions from old examples. Azure access is not needed for
    local work.
@@ -52,10 +54,14 @@ wait. A request for a report or plan does not authorize code changes.
    migration requires it. Recheck the selected app and project roles before applying or
    resuming a saved conversion. If evidence changes, revise the plan before editing.
 5. Verify: build, run existing tests, then use `local verify --dir <folder>` to check host startup
-   and indexing. Check `data.invocation` for the HTTP call, if any. Test non-HTTP delivery and
-   processing separately. Use the language's own local workflow for Java and custom handlers.
+   and indexing. `local verify` starts and stops the host itself; do not also run `func start`
+   for the same check. Check `data.invocation` for the HTTP call, if any. Test non-HTTP delivery
+   and processing separately. Use the language's own local workflow for Java and custom handlers.
    Run `check project` again. Report completed changes,
    failed checks, and anything not verified, with the recipe's completion IDs when it has them.
+   List every Azure-side change the recipe marks as required (for example, the app's
+   `FUNCTIONS_WORKER_RUNTIME` value) as a pending step with its own approval. Do not leave it
+   out because it was not applied.
 
 ## Language-stage handoff
 

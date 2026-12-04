@@ -1,6 +1,6 @@
 ---
 name: azure-functions
-description: "Not for Azure Functions Hosted Skills or Connector work. Do every Azure Functions task from the coding agent, not the portal, with the bundled tool and Learn docs cache. Use to answer Azure Functions product questions; to find and inspect Function Apps, functions, triggers, plans, settings, keys, health, metrics, logs, deployments, and changes; to create projects, apps, and deploy code; to change settings, Key Vault references, CORS, identity, scale, slots, keys, VNet, private endpoints, and access restrictions; to diagnose errors and connectivity; to review (issues, end of support) or migrate (host, runtime, model) a project or app when asked; and to start, stop, restart, swap, sync, run functions. Do not use when the conversation is creating, running, or deploying a Hosted Skill, or the app has agents.config.yaml, depends on azurefunctions-agents-runtime, or imports create_function_app() from that runtime; use azure-functions-hosted-skills. Use azure-functions-connector-* for Connector Namespace work."
+description: "Use when the user invokes /azure-functions or explicitly asks to use the Azure Functions skill. Does every Azure Functions task from the coding agent, not the portal, with the bundled tool and Learn docs cache: answer Azure Functions product questions; inspect apps, functions, plans, settings, health, metrics, logs, and deployments; create projects, apps, and deploy code; change settings, Key Vault references, CORS, identity, scale, slots, keys, and networking; diagnose errors and connectivity; review (issues, end of support) or migrate (host, runtime, model) a project or app when asked; and start, stop, restart, swap, sync, run functions. Do not use when the conversation is creating, running, or deploying a Hosted Skill, or the app has agents.config.yaml, depends on azurefunctions-agents-runtime, or imports create_function_app() from that runtime; use azure-functions-hosted-skills. Use azure-functions-connector-* for Connector Namespace work."
 ---
 
 
@@ -13,6 +13,9 @@ description: "Not for Azure Functions Hosted Skills or Connector work. Do every 
 Azure Functions changes often. Before you write code or configuration, choose a setting, or
 state a limit, run `docs search <topic> [--lang <l>] [--plan <p>]` and `docs get <id>`, and use
 what the Learn section says. Search the web only if `docs search` returns nothing relevant.
+Reading, verifying, and re-running tests do not need a docs lookup. When the user fixes a
+choice (a framework version, plan, or language), state any support risk once and do what
+they asked; do not override it.
 
 ## Rule 2: pick one playbook, then follow it
 
@@ -20,6 +23,7 @@ Open only the playbook that matches the request. Mixed requests: inspect first, 
 
 | Request | Playbook |
 | --- | --- |
+| Product question (limits, quotas, specs, support dates, "what is", "can I") with no app to inspect | No playbook. `docs search` → `docs get`, answer from the sections, and link each Learn URL from `data.url`. Use `lifecycle` for support dates. |
 | Show, list, find, health, what changed | [playbooks/inspect.md](playbooks/inspect.md) |
 | Errors, failures, missing functions, slow, connectivity | [playbooks/diagnose.md](playbooks/diagnose.md) |
 | Settings, Key Vault, CORS, identity, scale, keys, slots | [playbooks/configure.md](playbooks/configure.md) |
@@ -39,6 +43,8 @@ output that may contain sensitive values:
 `ok`, `status`, `summary`, `data`, `findings`, `next` (`--lean` prints `data` only).
 `--app` takes a name or resource ID; `--slot <name>` targets a slot. Write commands without
 `--approve` print the plan (exit 5) and change nothing.
+Explicit approval covers the stated target and operation, including required role assignments
+and settings. Do not ask again for those steps; get approval for anything outside that scope.
 
 | Command | Use for |
 | --- | --- |
@@ -50,6 +56,7 @@ output that may contain sensitive values:
 | `deploy code` | Package with `func pack`, plan (exit 5), then upload, track, and check functions |
 | `lifecycle` | Support dates from a snapshot with live ARM language records overlaid (`--offline`: bundled snapshot only) |
 | `check project` | Rule-based scan of a local project (config, lifecycle, deprecated, secrets) |
+| `migrate scan` | Inventory a C# in-process project for isolated migration: packages, attributes, startup, logging, serialization, settings |
 | `check app` | Rule-based scan of a deployed app (lifecycle, plan, settings, access, alerts) |
 | `app find` | List Function Apps |
 | `app inspect` | Plan, runtime, scale, storage, identity, network, findings |
@@ -72,8 +79,10 @@ output that may contain sensitive values:
 | `slots list` | Slots, sticky settings, shared content share |
 | `slots swap` | Swap once and verify |
 | `vnet integrate` | Regional VNet integration |
+| `network inspect` | VNet integration, private endpoints of the app and its storage/Key Vault, private DNS zones, links, records, and mismatches |
 | `vnet remove` | Remove VNet integration |
 | `rest` | HTTPS calls to allowlisted ARM, Kudu SCM, and Log Analytics hosts |
+| `rest batch` | Several dependent REST writes with one approval, in order, stopping at the first failure |
 | `docs list` | Recipe topics and the Learn index version |
 | `docs search` | Recipes and Microsoft Learn sections |
 | `docs get` | Read one recipe or Learn section |
@@ -95,7 +104,7 @@ for operations outside the allowlist, such as Microsoft Graph.
 | 2 | Fix the flags from `summary`; retry once. |
 | 3 | Not supported: use the fallback above. |
 | 4 | Azure error. Read: retry via its recipe. Write: re-read state first. |
-| 5 | Show the plan; rerun with `--approve` only after the user approves. |
+| 5 | Show the plan. Rerun with `--approve` if the user already approved its scope; otherwise ask first. Follow any saved-plan steps. |
 | 6 | Show the missing sign-in, resource, role, or plan support and how to fix it. |
 | 1 | Report `summary`, then use the fallback above. |
 
@@ -107,7 +116,7 @@ for operations outside the allowlist, such as Microsoft Graph.
 | R1 | Reversible write (setting, CORS, scale, restart, sync, deploy to a slot) | Target ID, before/after, user approval. |
 | R2 | Destructive or outage (stop, swap to production, delete, key rotation, deploy to production, collection replace) | R1 plus impact and rollback, approval for this exact call. |
 
-- Resolve the target first; never act on a guessed app. Approval covers one target and one change.
+- Resolve the target first; never act on a guessed app.
 - Show secrets only as presence. Collection PUTs replace everything: read, merge, write all.
 - Check the command's verification result. For generic `rest` writes, use the recipe's readback
   to verify final resource state.

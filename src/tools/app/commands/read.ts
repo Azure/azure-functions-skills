@@ -11,7 +11,7 @@ import type { CommandSpec } from './types.js';
 
 const ACTIVITY_LOG_API_VERSION = '2015-04-01';
 
-function listSettings(client: AzureClient, app: AppTarget): Promise<{ properties: Record<string, string> }> {
+export function listSettings(client: AzureClient, app: AppTarget): Promise<{ properties: Record<string, string> }> {
   return client.arm('POST', `${app.id}/config/appsettings/list`, WEB_API_VERSION, { idempotent: true, omitErrorDetails: true });
 }
 

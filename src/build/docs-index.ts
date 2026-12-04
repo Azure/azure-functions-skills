@@ -43,12 +43,22 @@ export function cleanMarkdown(text: string): string {
     .replace(/\n{3,}/g, '\n\n');
 }
 
-function slugify(title: string): string {
+function legacySlug(title: string): string {
   return title
     .toLowerCase()
     .replace(/`/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+function learnSlug(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9 _-]/g, '').trim().replace(/ /g, '-');
+}
+
+function uniqueId(base: string, unavailable: (id: string) => boolean, firstSuffix: number): string {
+  let id = base;
+  for (let suffix = firstSuffix; unavailable(id); suffix++) id = `${base}-${suffix}`;
+  return id;
 }
 
 /** Splits an article on H1–H3 headings outside code fences and tags sections with the zone pivots their text belongs to. */
@@ -63,9 +73,7 @@ export function splitSections(articleId: string, body: string): LearnSection[] {
     if (!current) return;
     const text = current.lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
     if (!text) return;
-    const base = slugify(current.title) || 'section';
-    let id = base;
-    for (let suffix = 2; used.has(id); suffix++) id = `${base}-${suffix}`;
+    const id = uniqueId(legacySlug(current.title) || 'section', candidate => used.has(candidate), 2);
     used.add(id);
     sections.push(current.pivots.length ? { id, title: current.title, text, pivots: current.pivots } : { id, title: current.title, text });
   };
@@ -95,7 +103,22 @@ export function splitSections(articleId: string, body: string): LearnSection[] {
     if (line.trim()) for (const pivot of pivots) if (!current.pivots.includes(pivot)) current.pivots.push(pivot);
   }
   flush();
-  return sections;
+  const previous = new Set<string>();
+  const canonical = new Set<string>();
+  const renumbered = sections.map(section => {
+    const base = learnSlug(section.title) || 'section';
+    const oldId = uniqueId(base, candidate =>
+      previous.has(candidate) || (candidate !== section.id && used.has(candidate)), 2);
+    previous.add(oldId);
+    const id = uniqueId(base, candidate => canonical.has(candidate), 1);
+    canonical.add(id);
+    return { section, id, oldId };
+  });
+  return renumbered.map(({ section, id, oldId }) => {
+    // A previous ID can also be the published anchor of a different section.
+    const aliases = [...new Set([section.id, oldId])].filter(alias => !canonical.has(alias));
+    return aliases.length ? { ...section, id, aliases } : { ...section, id };
+  });
 }
 
 /** Functions articles keep short IDs; related services keep their folder, for example `app-service/overview-managed-identity`. */

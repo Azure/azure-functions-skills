@@ -36,6 +36,10 @@ Extra providers and api-versions used only here:
 
 ## 1. Read the network configuration (R0)
 
+Run `network inspect --app <app>` first. It correlates the app, its integration subnet, inbound
+private endpoints, host/content/deployment storage, referenced Key Vaults, and relevant private DNS.
+Use individual REST reads below only for fields not shown or to investigate a failed read.
+
 | Item | Request | Fields to show |
 | --- | --- | --- |
 | App | `GET {site}?{av}` | `publicNetworkAccess`, `virtualNetworkSubnetId`, `outboundVnetRouting` (`allTraffic`, `applicationTraffic`, `contentShareTraffic`, `imagePullTraffic`, `backupRestoreTraffic`), `vnetRouteAllEnabled`, `vnetContentShareEnabled`, `httpsOnly`, `hostNameSslStates` |
@@ -59,8 +63,9 @@ Extra providers and api-versions used only here:
 
 ## 2. Diagnose connectivity (R0)
 
-Diagnosis uses configuration evidence plus the detectors and logs in [inspection.md](inspection.md)
-§5 and §7. Linux App Service's Kudu console can run DNS and connectivity tests.
+Start with `network inspect --app <app>`. Use its findings and the detectors and logs in
+[inspection.md](inspection.md) §5 and §7. The command checks ARM configuration, not actual network
+reachability or DNS resolution through custom resolvers. Linux App Service's Kudu console can run DNS and connectivity tests.
 This skill uses REST configuration and telemetry only. Do not call the Kudu command API.
 
 | Symptom | Check in order |
@@ -171,7 +176,10 @@ Rules are replaced as whole lists. Read site config, merge, then send the full l
 ## 7. Inbound private endpoint (R1 create with cost, R2 delete)
 
 Creating a private endpoint adds billable `Microsoft.Network` resources. Prefer an ARM deployment
-when the project has IaC. Otherwise, with approval of the whole plan:
+when the project has IaC. Otherwise, with approval of the whole plan, put the writes below (plus
+any new subnet and a public-access change) in one `rest batch --file <steps.json>`. One approval
+covers them, each long-running write finishes before the next starts, and api-versions for these
+paths come from the index, so omit `apiVersion`:
 
 1. Endpoint: `PUT /subscriptions/{sub}/resourceGroups/{rg}/providers/Microsoft.Network/privateEndpoints/{peName}?{netv}`
 

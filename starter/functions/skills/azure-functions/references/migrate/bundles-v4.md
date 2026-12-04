@@ -2,7 +2,7 @@
 
 Use this reference to update bundle v1, v2, or v3 to v4. Sources below were
 checked on **2026-09-15**. Start with the official
-[upgrade guidance](https://learn.microsoft.com/en-us/azure/azure-functions/extension-bundles#upgrade-extension-bundles).
+upgrade guidance (`docs get learn:extension-bundles#upgrade-extension-bundles`).
 Compiled .NET apps use explicit extension packages, not bundles.
 
 ## Identify the actual extension changes
@@ -70,9 +70,9 @@ No binaries were executed to create this table. 4.39.1 was the latest stable
 release found at the check date, not a permanent target recommendation.
 On the **2026-11-14** recheck, releases 4.40.0, 4.41.0, and 4.41.1 were published
 with rollout still in progress. Among the table columns, 4.41.1 changes only
-DurableTask (3.15.2) relative to 4.39.1. The extension bundles page still listed
-4.x as Active and 1.x to 3.x as Deprecated, with `[4.0.0, 5.0.0)` as the
-recommended range. Consult the [latest release](https://github.com/Azure/azure-functions-extension-bundles/releases/latest),
+DurableTask (3.15.2) relative to 4.39.1. Check support by bundle version
+(`docs get learn:extension-bundles#bundle-versions`) and consult the
+[latest release](https://github.com/Azure/azure-functions-extension-bundles/releases/latest),
 then confirm which release the app actually resolves.
 
 Important consequences:

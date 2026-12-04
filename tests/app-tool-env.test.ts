@@ -89,6 +89,20 @@ describe('detectProject', () => {
 });
 
 describe('env check', () => {
+  it.each([
+    ['FlexConsumption', 'flex'], ['FC1', 'flex'], ['flexconsumption', 'flex'],
+    ['ElasticPremium', 'premium'], ['EP1', 'premium'], ['ep2', 'premium'], ['EP3', 'premium'],
+  ])('accepts --path and hosting plan %s as --dir and %s', async (alias, canonical) => {
+    const dir = project({ 'host.json': '{}', 'local.settings.json': '{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native","FUNCTIONS_CLI_NATIVE_LANGUAGE":"go"}}', 'go.mod': 'module x' });
+    const answers = { ...BASE, 'func --version': { stdout: '4.12.1' }, 'go version': { stdout: 'go version go1.24.2 windows/amd64' } };
+    const dependencies = deps(fakeFetch([]), { run: runner(answers), platform: 'win32' });
+    const aliased = await runCli(['env', 'check', `--path=${dir}`, '--plan', alias], dependencies);
+    const expected = await runCli(['env', 'check', '--dir', dir, '--plan', canonical], dependencies);
+    expect(aliased.exitCode).toBe(canonical === 'flex' ? EXIT.ok : EXIT.precheck);
+    expect(envelope(aliased.output).data).toMatchObject({ project: { functionsProject: true, language: 'go' } });
+    expect(aliased).toEqual(expected);
+  });
+
   it('reports a ready Python project and checks only the matching language', async () => {
     const calls: string[] = [];
     const { exitCode, data, codes } = await envCheck(project(PYTHON_APP), { ...BASE, 'python --version': { stdout: 'Python 3.12.4' } }, [], calls);

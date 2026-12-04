@@ -8,12 +8,13 @@ const LRO_WAIT_MS = 300_000;
 
 export const APP_HINT = 'Pass the Function App name or resource ID, for example --app my-func.';
 
-export function appTarget(client: AzureClient, args: ParsedArgs): Promise<AppTarget> {
+export function appTarget(client: AzureClient, args: ParsedArgs, notFoundExitCode?: typeof EXIT.usage | typeof EXIT.precheck): Promise<AppTarget> {
   return resolveApp(client, {
     app: requireFlag(args, 'app', APP_HINT),
     resourceGroup: stringFlag(args, 'resource-group'),
     subscription: stringFlag(args, 'subscription'),
     slot: stringFlag(args, 'slot'),
+    notFoundExitCode,
   });
 }
 

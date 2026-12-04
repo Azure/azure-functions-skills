@@ -38,6 +38,18 @@ describe('args', () => {
     expect(() => durationFlag(parseArgs(['--since', '91d']), 'since', '1h')).toThrow(ToolError);
     expect(() => durationFlag(parseArgs(['--since', '1w']), 'since', '1h')).toThrow(/30m, 6h, or 7d/);
   });
+
+  it('keeps canonical and aliased flag values in argv order', () => {
+    const args = parseArgs(['settings', '--resource-group=first', '--group=second', '--rg', 'third']);
+    expect([...args.flags]).toEqual([['resource-group', 'third']]);
+    expect(args.lists.get('resource-group')).toEqual(['first', 'second', 'third']);
+  });
+
+  it('preserves opaque plan IDs and invocation paths', () => {
+    expect(parseArgs(['deploy', 'code', '--plan', 'EP1']).flags.get('plan')).toBe('EP1');
+    expect(parseArgs(['infra', 'provision', '--plan=FC1']).flags.get('plan')).toBe('FC1');
+    expect(parseArgs(['functions', 'invoke', '--path=/api/hello']).flags.get('path')).toBe('/api/hello');
+  });
 });
 
 describe('redaction', () => {
@@ -199,6 +211,39 @@ describe('summarizeApp', () => {
 });
 
 describe('runCli', () => {
+  it.each(['--group', '--rg=rg-demo'])('runs bare settings with %s as a scoped read', async flag => {
+    const calls: Call[] = [];
+    const fetch = fakeFetch([
+      on('POST', 'Microsoft.ResourceGraph', { data: [{ id: APP_ID, name: 'func-demo', resourceGroup: 'rg-demo', subscriptionId: SUB }] }),
+      on('POST', '/config/appsettings/list', { properties: { MODE: 'prod' } }),
+      on('POST', '/config/connectionstrings/list', { properties: {} }),
+      on('GET', '/config/configreferences/appsettings', { value: [] }),
+    ], calls);
+    const group = flag === '--group' ? [flag, 'rg-demo'] : [flag];
+    const result = await runCli(['settings', '--app', 'func-demo', ...group, '--subscription', SUB], deps(fetch));
+    expect(result.exitCode).toBe(EXIT.ok);
+    expect(result.output).toMatchObject({ command: 'settings list' });
+    expect(calls.map(call => call.method)).toEqual(['POST', 'POST', 'POST', 'GET']);
+    expect(calls[0].body).toMatchObject({ query: expect.stringContaining("resourceGroup =~ 'rg-demo'"), subscriptions: [SUB] });
+    expect(calls[1].url).toContain(`${APP_ID}/config/appsettings/list`);
+  });
+
+  it('does not silently list settings when a subcommand is unrecognized', async () => {
+    const result = await runCli(['settings', 'typo', '--app', APP_ID], deps(fakeFetch([])));
+    expect(result.exitCode).toBe(EXIT.unsupported);
+  });
+
+  it('shows inherited flags in command help only where accepted', async () => {
+    const dependencies = deps(fakeFetch([]));
+    const app = await runCli(['functions', 'list', '--help'], dependencies);
+    const env = await runCli(['env', 'check', '--help'], dependencies);
+    for (const flag of ['--resource-group', '--subscription', '--slot', '--lean']) {
+      expect(envelope(app.output).data).toMatchObject({ commonFlags: expect.stringContaining(flag) });
+    }
+    expect(envelope(env.output).data).toMatchObject({ commonFlags: expect.stringContaining('--lean') });
+    expect(envelope(env.output).data).toMatchObject({ commonFlags: expect.not.stringMatching(/--resource-group|--subscription|--slot/) });
+  });
+
   it('returns exit 3 with REST fallback guidance for unknown commands', async () => {
     const result = await runCli(['backup', 'create', '--app', 'x'], deps(fakeFetch([])));
     expect(result.exitCode).toBe(EXIT.unsupported);

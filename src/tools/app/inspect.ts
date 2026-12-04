@@ -2,6 +2,8 @@ import type { StorageKeyResult } from './checks/storage.js';
 import type { Finding } from './output.js';
 
 export type HostingPlan = 'FlexConsumption' | 'Consumption' | 'Premium' | 'Dedicated' | 'ContainerApps';
+export type AppOs = 'linux' | 'windows';
+export type PlanKind = 'flex-consumption' | 'linux-consumption' | 'windows-consumption' | 'premium' | 'dedicated' | 'container-apps';
 
 export interface Site {
   id: string;
@@ -17,6 +19,15 @@ export interface Site {
     managedEnvironmentId?: string | null;
     publicNetworkAccess?: string | null;
     virtualNetworkSubnetId?: string | null;
+    outboundVnetRouting?: {
+      allTraffic?: boolean;
+      applicationTraffic?: boolean;
+      contentShareTraffic?: boolean;
+      imagePullTraffic?: boolean;
+      backupRestoreTraffic?: boolean;
+    };
+    vnetRouteAllEnabled?: boolean;
+    vnetContentShareEnabled?: boolean;
     hostNameSslStates?: { name: string; hostType?: string }[];
     slotSwapStatus?: { timestampUtc?: string; sourceSlotName?: string; destinationSlotName?: string } | null;
     functionAppConfig?: {
@@ -25,6 +36,8 @@ export interface Site {
       deployment?: { storage?: { type?: string; value?: string; authentication?: { type?: string } } };
     } | null;
     sku?: string;
+    reserved?: boolean;
+    siteConfig?: SiteConfig['properties'] | null;
   };
 }
 
@@ -33,11 +46,14 @@ export interface IpRestriction {
   ipAddress?: string;
   action?: string;
   priority?: number;
+  tag?: string;
+  vnetSubnetResourceId?: string;
 }
 
 export interface SiteConfig {
   properties: {
     linuxFxVersion?: string;
+    windowsFxVersion?: string;
     netFrameworkVersion?: string;
     powerShellVersion?: string;
     javaVersion?: string | null;
@@ -54,6 +70,8 @@ export interface SiteConfig {
     ipSecurityRestrictions?: IpRestriction[] | null;
     scmIpSecurityRestrictions?: IpRestriction[] | null;
     ipSecurityRestrictionsDefaultAction?: string | null;
+    scmIpSecurityRestrictionsDefaultAction?: string | null;
+    scmIpSecurityRestrictionsUseMain?: boolean;
   };
 }
 
@@ -61,6 +79,25 @@ export interface Plan {
   name: string;
   sku?: { name?: string; tier?: string; capacity?: number };
   properties?: { maximumElasticWorkerCount?: number };
+}
+
+export function appOs(site: Site): AppOs | undefined {
+  if (site.properties.reserved === true || site.properties.functionAppConfig || /(?:^|,)linux(?:,|$)/i.test(site.kind ?? '')) return 'linux';
+  return site.kind || site.properties.reserved === false ? 'windows' : undefined;
+}
+
+export function knownPlanKind(site: Site, plan?: Plan): PlanKind | undefined {
+  if (site.properties.managedEnvironmentId) return 'container-apps';
+  const sku = plan?.sku?.name ?? '';
+  const tier = plan?.sku?.tier ?? site.properties.sku ?? '';
+  if (site.properties.functionAppConfig || /^(FC1|FlexConsumption)$/i.test(tier) || sku === 'FC1') return 'flex-consumption';
+  if (sku === 'Y1' || /^(Y1|Dynamic)$/i.test(tier)) {
+    const os = appOs(site);
+    return os && (os === 'linux' ? 'linux-consumption' : 'windows-consumption');
+  }
+  if (/^EP\d/i.test(sku) || /^(ElasticPremium|EP\d+)$/i.test(tier)) return 'premium';
+  if (/^(Dedicated|Free|Shared|Basic|Standard|Premium(?:V[2-4])?|Isolated(?:V2)?|[FBDSPIM]\d\w*)$/i.test(tier)) return 'dedicated';
+  return undefined;
 }
 
 export function detectPlan(site: Site, plan?: Plan): HostingPlan {
@@ -78,7 +115,7 @@ export function scmHost(site: Site): string | undefined {
 export function runtimeOf(site: Site, config: SiteConfig, settings: Record<string, string>): { stack?: string; version?: string } {
   const flex = site.properties.functionAppConfig?.runtime;
   if (flex?.name) return { stack: flex.name, version: flex.version };
-  const fx = config.properties.linuxFxVersion;
+  const fx = config.properties.linuxFxVersion || config.properties.windowsFxVersion;
   if (fx && fx.includes('|')) {
     const [stack, version] = fx.split('|');
     return { stack: stack.toLowerCase(), version };

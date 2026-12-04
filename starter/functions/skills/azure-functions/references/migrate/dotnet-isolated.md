@@ -4,6 +4,44 @@ Use with the steps in the migrate playbook. This scenario owns Functions
 model/configuration work. It does not own the separate C#/.NET language or TFM update.
 Do not copy a guide's new TFM into the model-only phase.
 
+## Quick recipe
+
+Most apps need only this section. Open the sections below only when the app hits a case
+the recipe does not cover, or when you must write a governed migration plan.
+
+1. Run `migrate scan --dir <folder>`. Use its checklist as the edit list.
+2. In the app `.csproj`, keep the current `TargetFramework`. Remove `Microsoft.NET.Sdk.Functions`
+   and `Microsoft.Azure.Functions.Extensions`. Replace each `Microsoft.Azure.WebJobs.Extensions.*`
+   reference with the matching `Microsoft.Azure.Functions.Worker.Extensions.*` package. Add
+   `Microsoft.Azure.Functions.Worker`. For HTTP functions, add
+   `Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore` and
+   `<FrameworkReference Include="Microsoft.AspNetCore.App" />`. Change the project SDK to
+   `Sdk="Azure.Functions.Sdk/<version>"` (1.0.0+, 1.0.1+ for .NET 11) for every supported TFM.
+   Add `<Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />`
+   (C# 10; on .NET Framework also set `<LangVersion>10</LangVersion>`).
+3. Add `Program.cs` that builds `FunctionsApplication.CreateBuilder(args)`, calls
+   `ConfigureFunctionsWebApplication()` for HTTP apps, moves every `FunctionsStartup`
+   registration over, and runs the host. Delete the startup class and its assembly attribute.
+4. In each function, change `[FunctionName("x")]` to `[Function("x")]` with the same name.
+   Move `ILogger` method parameters to a constructor `ILogger<T>`. Change `[Queue]`/`IAsyncCollector`
+   outputs to a return value or a multi-output type with `[QueueOutput]`.
+5. System.Text.Json replaces Newtonsoft.Json. Change `[JsonProperty]` to `[JsonPropertyName]`,
+   or register a Newtonsoft serializer, so wire formats stay the same.
+6. In `local.settings.json` `Values`, set `"FUNCTIONS_WORKER_RUNTIME": "dotnet-isolated"`.
+   The deployed app needs the same change (Flex: `functionAppConfig.runtime.name`). Do not
+   apply it here; list it in the report as a required pending step with its own approval.
+7. Decide Application Insights for the worker. The connection string often exists only in the
+   deployed app settings, so check them too (`settings list` shows names only), not just local files. If either
+   has it, read `docs get learn:dotnet-isolated-process-guide#application-insights` and either add
+   the worker integration (packages and `Program.cs` registration) or record why host relay is
+   enough. If neither has it, say so and that the worker integration is needed once it is enabled.
+   Report the choice either way.
+8. Run `dotnet build`, the existing tests, and `local verify --dir <folder>`. Confirm every
+   function name still registers.
+
+When the user fixes the target framework, keep it. If it is out of support, say so once in
+the report and finish the conversion; do not block or retarget.
+
 ## Confirm applicability
 
 Apply this scenario only to an identified C# in-process Functions app. Run
@@ -26,18 +64,18 @@ or a necessary detail that the snapshot does not contain.
 
 | Source | Use |
 | --- | --- |
-| [Migration guide](https://learn.microsoft.com/azure/azure-functions/migrate-dotnet-to-isolated-model?tabs=net10) | Project, packages, startup, signatures, configuration, and deployment transition; page date 2026-09-14, source commit `f6a684c01948c31fa1bb769feced429f575c0090` |
-| [Isolated worker guide](https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide) | Supported targets, SDK resolution, HTTP, logging, serialization, publish; page date 2026-09-14, source commit `c6ee03c9ef1c10cef4a9bc01a4b8d31192448490` |
-| [Supported languages](https://learn.microsoft.com/azure/azure-functions/supported-languages) and [.NET support](https://dotnet.microsoft.com/platform/support/policy/dotnet-core) | Host/model/runtime/OS/plan support and expiry |
+| Migration guide (`docs get learn:migrate-dotnet-to-isolated-model`) | Project, packages, startup, signatures, configuration, and deployment transition; page date 2026-09-14, source commit `f6a684c01948c31fa1bb769feced429f575c0090` |
+| Isolated worker guide (`docs get learn:dotnet-isolated-process-guide`) | Supported targets, SDK resolution, HTTP, logging, serialization, publish; page date 2026-09-14, source commit `c6ee03c9ef1c10cef4a9bc01a4b8d31192448490` |
+| Supported languages (`docs get learn:supported-languages`) and [.NET support](https://dotnet.microsoft.com/platform/support/policy/dotnet-core) | Host/model/runtime/OS/plan support and expiry |
 | [C# language versions](https://learn.microsoft.com/dotnet/csharp/language-reference/configure-language-version) and [SDK selection](https://learn.microsoft.com/dotnet/core/versions/selection) | Distinguish language syntax, SDK, runtime, and target framework |
-| [Supported bindings](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings#supported-bindings) | Find the official page for every trigger/input/output binding actually used |
-| [Binding extensions](https://learn.microsoft.com/azure/azure-functions/functions-bindings-register) | Extension registration and package model |
-| [Durable migration](https://learn.microsoft.com/azure/durable-task/durable-functions/durable-functions-migrate) | Durable API/history changes only when used; older SDK examples do not override current general SDK guidance |
-| [Local development](https://learn.microsoft.com/azure/azure-functions/functions-develop-local) and [slots](https://learn.microsoft.com/azure/azure-functions/functions-deployment-slots) | Actual local checks and separately approved slot operations |
+| Supported bindings (`docs get learn:functions-triggers-bindings#supported-bindings`) | Find the official page for every trigger/input/output binding actually used |
+| Binding extensions (`docs get learn:functions-bindings-register`) | Extension registration and package model |
+| Durable migration (`docs get learn:durable-task/durable-functions/durable-functions-migrate`) | Durable API/history changes only when used; older SDK examples do not override current general SDK guidance |
+| Local development (`docs get learn:functions-develop-local`) and slots (`docs get learn:functions-deployment-slots`) | Actual local checks and separately approved slot operations |
 
 The migration guide assumes host 4.x. For host 1.x/2.x/3.x, consult the linked
-[host upgrade guides](https://learn.microsoft.com/azure/azure-functions/migrate-version-3-version-4)
-and the [1.x guide](https://learn.microsoft.com/azure/azure-functions/migrate-version-1-version-4).
+host upgrade guides (`docs get learn:migrate-version-3-version-4`)
+and the 1.x guide (`docs get learn:migrate-version-1-version-4`).
 Do not silently add host, language, or platform changes to this scenario.
 Record unmet prerequisites and obtain a separate plan decision.
 C# scripts need an explicitly scoped conversion to a project before this scenario.
@@ -94,6 +132,16 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
    `Microsoft.Azure.Functions.Worker.Sdk`, and `FunctionsEnableWorkerIndexing`.
    Remove redundant `OutputType` and `AzureFunctionsVersion` properties when following
    the new SDK's defaults; inspect custom build logic before changing it.
+   Add the threading alias from the guide's project file in this stage, not after a
+   language update:
+
+   ```xml
+   <Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />
+   ```
+
+   It is a C# 10 global using, not a .NET 10 feature. It builds on `net8.0` as is. For
+   `net48`/`net481`, the default C# 7.3 rejects it (CS8370); set `<LangVersion>10</LangVersion>`
+   or later in the same stage, or omit the alias if no source needs it.
 3. Resolve four distinct inputs: selected .NET SDK, Functions project SDK, application
    dependency graph, and generated host-extension graph. Restore the Functions project
    directly; solution/traversal restore alone can omit the extension post-restore hook.
@@ -120,6 +168,13 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
    Preserve required levels, categories, correlation, exceptions, and telemetry.
    Follow the selected Application Insights or OpenTelemetry setup and target versions;
    do not enable both pipelines blindly or assume guide examples override app contracts.
+   This is a required check. The app sends telemetry to Application Insights when
+   `APPLICATIONINSIGHTS_CONNECTION_STRING` or `APPINSIGHTS_INSTRUMENTATIONKEY` is in local or
+   deployed app settings, or it references Application Insights packages. Read
+   `docs get learn:dotnet-isolated-process-guide#application-insights`, choose direct
+   integration (packages plus `Program.cs` registration) or relay through the host, and write
+   the choice and its reason in the plan and the report. When no source has it, report that and
+   when the worker integration becomes necessary. A silent report fails DI-10.
 8. For HTTP apps, select a supported HTTP model and keep startup, references, request/
    response types, serialization, and async stream I/O consistent. ASP.NET Core integration
    uses `ConfigureFunctionsWebApplication`, its HTTP extension, and applicable framework
@@ -140,6 +195,10 @@ If no existing tests exist, record that fact; it does not remove trigger E2E req
     - For Azure and IaC, propose `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated` on plans that use it.
       For Flex code packages, set `properties.functionAppConfig.runtime.name` to `dotnet-isolated`
       and set `runtime.version` to the target version. Do not add the legacy Azure app setting on Flex.
+    - The Azure change is required, not optional. An isolated package on an app that still says
+      `dotnet` does not run its functions. List it in the report as a pending step with its own approval
+      (`settings set` through the configure playbook, on a slot or test app first), and name the
+      order: change the setting together with the first isolated deployment.
     - Do not deploy. A proposal is not proof of the deployed state.
     - In the plan and the report, write the setting as one positive sentence on its own line.
       Example: "Set FUNCTIONS_WORKER_RUNTIME=dotnet-isolated in local.settings.json."
@@ -162,7 +221,7 @@ Minima and examples are not permanent pins or permission to update the TFM.
 ## Binding and environment checks
 
 For each used binding, save its isolated/version-specific source and chosen API mapping
-in the plan. The [binding index](https://learn.microsoft.com/azure/azure-functions/functions-triggers-bindings#supported-bindings)
+in the plan. The binding index (`docs get learn:functions-triggers-bindings#supported-bindings`)
 links Timer, Storage, Cosmos DB, Service Bus, Event Hubs, Event Grid, Durable, Kafka,
 RabbitMQ, SQL, and other supported bindings. Follow only the relevant paths.
 Preserve entity/connection names, cardinality, retries, settlement, sessions, cancellation,
@@ -177,7 +236,7 @@ message success/failure, partition/checkpoint behavior, timer semantics, Durable
 and custom binding discovery. Use only approved environments. Do not inject failure or
 restart tests into a live service. No universal log line proves every listener is ready.
 
-Event Grid [local replay](https://learn.microsoft.com/azure/azure-functions/event-grid-how-tos)
+Event Grid local replay (`docs get learn:event-grid-how-tos`)
 can test host dispatch for the selected schema. It does not prove subscription validation,
 delivery/retry, filtering, dead-lettering, or real identity. The reviewed guidance identifies
 no official Event Grid or Key Vault emulator; do not claim universal nonexistence.
@@ -234,17 +293,6 @@ model/config conversion now in a distinct phase, including project SDK, Worker, 
 bindings, serialization, and settings. Evaluate DI-01 through DI-16 on this artifact;
 do not report the blocked earlier phase as passed.
 
-Keep or add the threading alias when source name resolution needs it, as in the
-.NET 10 in-process migration example:
-
-```xml
-<Using Include="System.Threading.ExecutionContext" Alias="ExecutionContext" />
-```
-
-It can be in the project or an actually imported configuration file. A file that is
-not imported, or a commented example, is not evidence. Apply it earlier if the selected
-model-stage guide requires it. Reconcile invocation-context usages separately.
-
 Rerun direct project restore/build, existing tests, host registration/log checks, and
 required E2E against the returned artifact. Recheck every applicable ID and invalidate
 prior proof affected by SDK, dependencies, configuration, or source changes.
@@ -258,6 +306,9 @@ For each app and phase, record `pass`, `fail`, `blocked`, or `not-applicable`, w
 proof, and applicability reason. A future check can be pending in the live plan; at delivery,
 missing required proof is blocked. N/A needs a condition below, not a tool or permission gap.
 Optional improvements do not change this required checklist.
+Use the cheapest proof that settles each row. Reuse output you already have, such as the DI-02
+build output, before running a new command. Run a publish, deploy, or live service call only
+when the requested scope or the row itself needs it.
 
 | ID | Required condition | Evidence and applicability |
 | --- | --- | --- |
@@ -270,15 +321,14 @@ Optional improvements do not change this required checklist.
 | DI-07 | App direct WebJobs/legacy Functions packages and code are migrated | App references/imports/types replaced with applicable Worker/extension APIs; generated host-extension and legitimate transitive WebJobs dependencies are excluded from the prohibition |
 | DI-08 | Function attributes, trigger/input/output types and arguments are isolated-compatible | Per-function mapping retains names, routes, authorization, cardinality and outputs; no unsupported collector/binder/signature remains |
 | DI-09 | `Program.cs` owns required DI/startup and starts the worker host | Registrations/lifetimes/configuration preserved; old `FunctionsStartup` class/attribute removed; no old startup is required when none existed |
-| DI-10 | Isolated logging and telemetry preserve required behavior | Supported logger acquisition, separate host/worker filters, selected telemetry path, expected logs and correlation; no blanket new telemetry requirement |
+| DI-10 | Isolated logging and telemetry preserve required behavior | Supported logger acquisition, separate host/worker filters, expected logs and correlation; when the app uses Application Insights, the recorded choice of direct worker integration or host relay, and its packages and `Program.cs` registration when direct |
 | DI-11 | HTTP integration, startup, types, async I/O, and HTTP serialization agree | Applicable official HTTP mode and runtime requests; N/A for no HTTP triggers, not an obligation to add HTTP dependencies |
 | DI-12 | JSON and output contracts remain unchanged | Original fixtures for names/nulls/enums/dates/encoding and current outputs; account for Newtonsoft attributes and separate serializer pipelines |
-| DI-13 | Worker/runtime configuration and binding settings are correct | Local `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated`; plan-specific Azure and IaC proposal; retained connection names; effective `host.json`. A shell-only variable is insufficient evidence; deployed state needs separate proof |
-| DI-14 | Current Functions project SDK and compatible build setup are effective | `Azure.Functions.Sdk` inline or effective `global.json`, no obsolete Worker.Sdk/indexing property, correct generated-helper handling and SDK-compatible output; apply target-required alias/config now even without a language update |
-| DI-15 | Packaging includes required host configuration and excludes local secrets/settings | Effective output/publish settings and applicable artifact inspection; no secret-bearing file in the diff; do not deploy to prove packaging |
+| DI-13 | Worker/runtime configuration and binding settings are correct | Local `FUNCTIONS_WORKER_RUNTIME=dotnet-isolated`; plan-specific Azure and IaC change listed in the report as a required pending step; retained connection names; effective `host.json`. A shell-only variable is insufficient evidence; deployed state needs separate proof |
+| DI-14 | Current Functions project SDK and compatible build setup are effective | `Azure.Functions.Sdk` inline or effective `global.json`, no obsolete Worker.Sdk/indexing property, correct generated-helper handling and SDK-compatible output; the `ExecutionContext` alias added in this stage (with `LangVersion` 10+ on .NET Framework) or omitted with a reason |
+| DI-15 | Packaging includes required host configuration and excludes local secrets/settings | Project item settings (`host.json` copied, `local.settings.json` not published) and the DI-02 build output; no secret-bearing file in the diff; run `dotnet publish` only when packaging or deployment is in the requested scope; do not deploy to prove packaging |
 | DI-16 | Used binding, Durable, and shared-consumer contracts are preserved | Selected behavior/replay/consumer evidence; N/A only for absent surfaces with inventory proof; new Durable instances do not prove old history |
 | DI-POST-01 | After language handoff, the effective TFM and affected toolchain/CI paths match the approved destination | Returned diff and resolved values; `net10.0` only for approved .NET 10; N/A if no language stage is requested/needed |
-| DI-POST-02 | Follow-up preserves `ExecutionContext` name resolution where used | Effective alias in the project or imported configuration if needed; N/A otherwise; earlier applicable rules remain under DI-14 |
 | DI-POST-03 | Functions follow-up and all affected checks pass on the returned artifact | New restore/build/tests/host/E2E evidence and ID reconciliation; N/A only if no language stage; requested but unavailable handoff stays blocked |
 
 For a mixed app, evaluate DI-11 and DI-16 per applicable surface instead of marking the

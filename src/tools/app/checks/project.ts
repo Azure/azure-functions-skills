@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import {
   checkFinding,
@@ -11,11 +11,10 @@ import {
   type LoadedLifecycle,
   type RuleData,
 } from '../lifecycle.js';
+import { readSmallProjectFile as readSmall, walkProjectFiles } from '../local/project-files.js';
 
-const SKIP = new Set(['.git', 'node_modules', 'bin', 'obj', '.venv', 'venv', '__pycache__', '.azure', '.azure-functions', 'dist', '.vs', '.vscode', 'target']);
 const MAX_DEPTH = 4;
 const MAX_FILES = 2000;
-const MAX_BYTES = 512 * 1024;
 const MAX_SOURCE_FILES = 300;
 const SOURCE_FILES = /\.(?:py|cs|fs|js|mjs|cjs|ts|java|ps1)$|(?:^|\/)function\.json$/;
 const DURABLE_SOURCE = 'https://learn.microsoft.com/azure/azure-functions/durable/durable-functions-task-hubs';
@@ -28,7 +27,29 @@ const DURABLE_PATTERNS = [
 ];
 const BLUEPRINT = /^\s*(\w+)\s*=\s*(?:\w+\.)?(?:Blueprint|DFBlueprint)\s*\(/m;
 const REGISTER = /\.\s*register_(?:functions|blueprint)\s*\(/;
-const KNOWN_WORKERS = /^(?:dotnet|dotnet-isolated|java|python|node|powershell|native|custom)$/i;
+export const KNOWN_WORKERS = /^(?:dotnet|dotnet-isolated|java|python|node|powershell|native|custom)$/i;
+const DOTNET_MIGRATION = 'https://learn.microsoft.com/azure/azure-functions/migrate-dotnet-to-isolated-model';
+const APPLICATION_INSIGHTS_SETTING = 'APPLICATIONINSIGHTS_CONNECTION_STRING';
+const EXECUTION_CONTEXT_ALIAS = /\b(global\s+)?using\s+ExecutionContext\s*=\s*(?:global::)?System\.Threading\.ExecutionContext\s*;/g;
+
+interface LocalSettings {
+  file: string;
+  keys: string[];
+  workerRuntime: string | null;
+}
+
+interface CSharpSource {
+  file: string;
+  code: string;
+}
+
+function maskText(text: string): string {
+  return text.replace(/[^\n]/g, ' ');
+}
+
+function csharpCode(text: string): string {
+  return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\/|("""+)[\s\S]*?\1|@"(?:[^"]|"")*"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, maskText);
+}
 
 export interface ProjectFacts {
   projectPath: string;
@@ -49,31 +70,7 @@ export interface ProjectFacts {
 }
 
 function walk(root: string): string[] {
-  const files: string[] = [];
-  const visit = (directory: string, depth: number): void => {
-    if (depth > MAX_DEPTH || files.length >= MAX_FILES) return;
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (files.length >= MAX_FILES) return;
-      if (entry.isSymbolicLink()) continue;
-      const full = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (!SKIP.has(entry.name)) visit(full, depth + 1);
-      } else if (entry.isFile()) {
-        files.push(relative(root, full).split(sep).join('/'));
-      }
-    }
-  };
-  visit(root, 0);
-  return files.sort();
-}
-
-function readSmall(file: string): string | null {
-  try {
-    if (statSync(file).size > MAX_BYTES) return null;
-    return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  } catch {
-    return null;
-  }
+  return walkProjectFiles(root, { maxDepth: MAX_DEPTH, maxFiles: MAX_FILES });
 }
 
 function lineOf(text: string, index: number): number | undefined {
@@ -83,6 +80,34 @@ function lineOf(text: string, index: number): number | undefined {
 function lineMatching(text: string, pattern: RegExp): number | undefined {
   const match = pattern.exec(text);
   return match ? lineOf(text, match.index) : undefined;
+}
+
+function unaliasedExecutionContext(xml: string, sources: readonly CSharpSource[]): Evidence | undefined {
+  const projectAlias = [...xml.matchAll(/<Using\s+([^>]+)>/gi)].some(([, attributes]) =>
+    /\bInclude\s*=\s*(['"])System\.Threading\.ExecutionContext\1/i.test(attributes)
+    && /\bAlias\s*=\s*(['"])ExecutionContext\1/i.test(attributes));
+  if (projectAlias) return;
+  let evidence: Evidence | undefined;
+  for (const { file, code } of sources) {
+    const aliases = [...code.matchAll(EXECUTION_CONTEXT_ALIAS)];
+    if (aliases.some(alias => alias[1])) return;
+    if (aliases.length || evidence) continue;
+    const line = lineMatching(code, /(?<!\.\s*)\bExecutionContext\b/);
+    if (line !== undefined) evidence = { file, line };
+  }
+  return evidence;
+}
+
+function applicationInsightsSignal(file: string, xml: string, sources: readonly CSharpSource[], settings?: LocalSettings): Evidence | undefined {
+  if (/<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])(?:Microsoft\.Azure\.Functions\.Worker\.(?:ApplicationInsights|OpenTelemetry)|Azure\.Monitor\.OpenTelemetry\.(?:AspNetCore|Exporter))\1/i.test(xml)) return;
+  if (sources.some(({ code }) => /\.\s*(?:UseAzureMonitor|UseFunctionsWorkerDefaults)\s*\(/.test(code))) return;
+  const packageRef = /<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.ApplicationInsights(?:\.[\w.-]+)?\1/i.exec(xml);
+  if (packageRef) return { file, line: lineOf(xml, packageRef.index) };
+  if (settings?.keys.includes(APPLICATION_INSIGHTS_SETTING)) return { file: settings.file, property: `Values.${APPLICATION_INSIGHTS_SETTING}` };
+  for (const source of sources) {
+    const line = lineMatching(source.code, /\b(?:Microsoft\.ApplicationInsights|TelemetryClient|AddApplicationInsightsTelemetryWorkerService|ConfigureFunctionsApplicationInsights)\b/);
+    if (line !== undefined) return { file: source.file, line };
+  }
 }
 
 function parseJson(text: string): unknown {
@@ -213,7 +238,8 @@ class ProjectScan {
   readonly facts: ProjectFacts;
   readonly findings: CheckFinding[] = [];
   private readonly hosts: { file: string; data: Record<string, unknown> | null }[] = [];
-  private readonly settingFiles: { file: string; keys: string[] }[] = [];
+  private readonly settingFiles: LocalSettings[] = [];
+  private readonly isolatedProjects = new Map<string, string>();
 
   constructor(private readonly root: string, private readonly loaded: LoadedLifecycle, private readonly day: string) {
     this.files = walk(root);
@@ -246,7 +272,8 @@ class ProjectScan {
       this.findings.push(checkFinding({ code: 'config.no-host-json', status: 'problem', message: 'No host.json was found; this folder does not look like an Azure Functions project.', fix: 'Pass --dir with the Function App folder (the one with host.json).', evidence: [{ file: '.' }] }));
     }
     for (const file of hostFiles) this.scanHost(file);
-    for (const file of this.files.filter(name => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== 'extensions.csproj')) this.scanCsproj(file);
+    const dotnetProjects = this.files.filter(name => /\.(?:csproj|fsproj)$/i.test(name) && posix.basename(name).toLowerCase() !== 'extensions.csproj');
+    for (const file of dotnetProjects) this.scanCsproj(file);
     for (const file of this.named('package.json')) this.scanPackageJson(file);
     this.detectPython();
     for (const file of this.named('local.settings.json')) this.scanLocalSettings(file);
@@ -256,6 +283,7 @@ class ProjectScan {
     }
     this.secretFiles();
     const texts = this.sourceTexts();
+    this.dotnetMigration(dotnetProjects, texts);
     this.durable(texts);
     if (this.facts.language === 'python') this.python(texts);
     this.go();
@@ -302,8 +330,9 @@ class ProjectScan {
   }
 
   private scanCsproj(file: string): void {
-    const text = this.read(file);
-    if (text === null) return;
+    const content = this.read(file);
+    if (content === null) return;
+    const text = content.replace(/<!--[\s\S]*?-->/g, maskText);
     this.facts.language ??= 'dotnet';
     const frameworks = /<TargetFrameworks?>([^<]+)<\/TargetFrameworks?>/i.exec(text);
     if (frameworks) {
@@ -329,13 +358,60 @@ class ProjectScan {
         }));
       }
     }
-    const inProcess = /<PackageReference\s+Include="Microsoft\.NET\.Sdk\.Functions"/i.exec(text);
+    const inProcess = /<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.NET\.Sdk\.Functions\1/i.exec(text);
     if (inProcess) {
       this.facts.programmingModel = 'dotnet-in-process';
       const finding = modelFinding(this.loaded, 'dotnet-in-process', this.day, [{ file, line: lineOf(text, inProcess.index), value: 'Microsoft.NET.Sdk.Functions' }]);
       if (finding) this.findings.push(finding);
-    } else if (/<PackageReference\s+Include="Microsoft\.Azure\.Functions\.Worker"/i.test(text)) {
+    } else if (/<PackageReference\s+[^>]*?\bInclude\s*=\s*(['"])Microsoft\.Azure\.Functions\.Worker\1/i.test(text)) {
       this.facts.programmingModel = 'dotnet-isolated';
+      this.isolatedProjects.set(file, text);
+    }
+  }
+
+  private dotnetMigration(projects: readonly string[], texts: ReadonlyMap<string, string>): void {
+    if (!this.isolatedProjects.size) return;
+    const directories = new Set(projects.map(file => posix.dirname(file)));
+    const sourceByDirectory = new Map<string, CSharpSource[]>();
+    for (const [file, text] of texts) {
+      if (!file.endsWith('.cs')) continue;
+      let directory = posix.dirname(file);
+      while (directory !== '.' && !directories.has(directory)) directory = posix.dirname(directory);
+      const sources = sourceByDirectory.get(directory) ?? [];
+      sources.push({ file, code: csharpCode(text) });
+      sourceByDirectory.set(directory, sources);
+    }
+    for (const [file, xml] of this.isolatedProjects) {
+      const directory = posix.dirname(file);
+      const sources = sourceByDirectory.get(directory) ?? [];
+      const settings = this.settingFiles.find(entry => posix.dirname(entry.file) === directory);
+      const worker = settings?.workerRuntime;
+      if (settings && worker && worker !== 'dotnet-isolated') {
+        this.findings.push(checkFinding({
+          code: 'dotnet.isolated-worker-runtime', status: 'problem',
+          message: 'The project references Microsoft.Azure.Functions.Worker, but local FUNCTIONS_WORKER_RUNTIME is not dotnet-isolated.',
+          fix: 'Set Values.FUNCTIONS_WORKER_RUNTIME to dotnet-isolated in local.settings.json.',
+          source: `${DOTNET_MIGRATION}#local-settings-json-file`,
+          evidence: [{ file: settings.file, property: 'Values.FUNCTIONS_WORKER_RUNTIME', value: worker }],
+        }));
+      }
+
+      const context = unaliasedExecutionContext(xml, sources);
+      if (context) this.findings.push(checkFinding({
+        code: 'dotnet.isolated-execution-context', status: 'recommended',
+        message: 'Isolated worker code uses unqualified ExecutionContext without an explicit threading alias.',
+        fix: 'Review what the code needs. If it means System.Threading.ExecutionContext, qualify it or use the alias shown in the migration guide. Do not use the threading type as a substitute for invocation context.',
+        source: `${DOTNET_MIGRATION}#project-file`, evidence: [context],
+      }));
+
+      const telemetry = applicationInsightsSignal(file, xml, sources, settings);
+      if (telemetry) this.findings.push(checkFinding({
+        code: 'dotnet.isolated-application-insights', status: 'recommended',
+        message: 'The isolated app has Application Insights indicators but does not reference Microsoft.Azure.Functions.Worker.ApplicationInsights.',
+        fix: 'Decide whether to add Microsoft.Azure.Functions.Worker.ApplicationInsights and register direct telemetry (AddApplicationInsightsTelemetryWorkerService and ConfigureFunctionsApplicationInsights), or record that host-only telemetry (relay through the Functions host) is intended.',
+        source: 'https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide#application-insights',
+        evidence: [telemetry],
+      }));
     }
   }
 
@@ -392,9 +468,10 @@ class ProjectScan {
     if (!values || typeof values !== 'object') return;
     const keys = Object.keys(values).sort();
     this.facts.localSettingKeys = keys;
-    this.settingFiles.push({ file, keys });
     const raw = typeof values.FUNCTIONS_WORKER_RUNTIME === 'string' ? values.FUNCTIONS_WORKER_RUNTIME.trim() : '';
-    this.facts.workerRuntime = raw ? (KNOWN_WORKERS.test(raw) ? raw.toLowerCase() : 'other') : null;
+    const workerRuntime = raw ? (KNOWN_WORKERS.test(raw) ? raw.toLowerCase() : 'other') : null;
+    this.settingFiles.push({ file, keys, workerRuntime });
+    this.facts.workerRuntime = workerRuntime;
     if (!keys.includes('AzureWebJobsStorage') && !keys.some(key => key.startsWith('AzureWebJobsStorage__'))) {
       this.findings.push(checkFinding({
         code: 'config.storage-missing',
@@ -413,7 +490,7 @@ class ProjectScan {
         evidence: [{ file, property: 'Values.FUNCTIONS_WORKER_RUNTIME' }],
       }));
     }
-    if (raw.toLowerCase() === 'dotnet' && this.facts.programmingModel !== 'dotnet-in-process') {
+    if (workerRuntime === 'dotnet' && !this.isolatedProjects.size && this.facts.programmingModel !== 'dotnet-in-process') {
       this.facts.programmingModel = 'dotnet-in-process';
       const finding = modelFinding(this.loaded, 'dotnet-in-process', this.day, [{ file, property: 'Values.FUNCTIONS_WORKER_RUNTIME', value: 'dotnet' }]);
       if (finding) this.findings.push(finding);

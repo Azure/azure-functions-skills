@@ -1,18 +1,15 @@
-import { runtimeOf, type IpRestriction, type Plan, type Site, type SiteConfig } from '../inspect.js';
+import { appOs, knownPlanKind, runtimeOf, type IpRestriction, type Plan, type PlanKind, type Site, type SiteConfig } from '../inspect.js';
 import {
   checkFinding,
   deadlineStatus,
   languageFinding,
-  LANGUAGES,
+  languageOf,
   modelFinding,
   normalizeVersion,
   type CheckFinding,
-  type Language,
   type LoadedLifecycle,
 } from '../lifecycle.js';
-import { deprecatedSettingFindings } from './project.js';
-
-export type PlanKind = 'flex-consumption' | 'linux-consumption' | 'windows-consumption' | 'premium' | 'dedicated' | 'container-apps';
+import { deprecatedSettingFindings, KNOWN_WORKERS } from './project.js';
 
 export interface AccessFacts {
   publicNetworkAccess: string;
@@ -28,6 +25,9 @@ export interface AccessFacts {
 export interface AppFacts {
   hostingPlan: PlanKind;
   runtime: { language?: string; version?: string | null };
+  workerRuntime?: 'dotnet' | 'dotnet-isolated';
+  linuxFxVersion?: string;
+  netFrameworkVersion?: string;
   extensionVersion?: string;
   programmingModel?: string;
   state?: string;
@@ -53,13 +53,7 @@ export interface AppDocuments {
 }
 
 export function planKind(site: Site, plan?: Plan): PlanKind {
-  if (site.properties.managedEnvironmentId) return 'container-apps';
-  const sku = plan?.sku?.name ?? '';
-  const tier = plan?.sku?.tier ?? site.properties.sku ?? '';
-  if (site.properties.functionAppConfig || sku === 'FC1' || tier === 'FlexConsumption') return 'flex-consumption';
-  if (sku === 'Y1' || tier === 'Dynamic') return /linux/i.test(site.kind ?? '') ? 'linux-consumption' : 'windows-consumption';
-  if (/^EP/i.test(sku) || tier === 'ElasticPremium') return 'premium';
-  return 'dedicated';
+  return knownPlanKind(site, plan) ?? 'dedicated';
 }
 
 /** Classifies WEBSITE_RUN_FROM_PACKAGE without returning its value (a URL can hold a SAS token). */
@@ -69,11 +63,6 @@ function runFromPackage(value: string | undefined): 'unset' | 'zero' | 'one' | '
   if (text === '0') return 'zero';
   if (text === '1') return 'one';
   return /^https:\/\//i.test(text) ? 'url' : 'other';
-}
-
-function languageOf(stack: string | undefined): Language | undefined {
-  const name = stack?.toLowerCase().replace(/-isolated$/, '');
-  return LANGUAGES.find(language => language === name);
 }
 
 function customRules(rules: readonly IpRestriction[] | null | undefined): number {
@@ -145,7 +134,14 @@ export function checkApp(documents: AppDocuments, loaded: LoadedLifecycle, day: 
   const worker = settings.FUNCTIONS_WORKER_RUNTIME?.trim().toLowerCase();
   const facts: AppFacts = { hostingPlan: kind, runtime: { language: language ?? runtime.stack, version }, extensionVersion: extension, state: site.properties.state, functionCount: documents.functions?.length };
   const findings: CheckFinding[] = [];
-  const container = /^DOCKER\|/i.test(config.properties.linuxFxVersion ?? '') || /container/i.test(site.kind ?? '');
+  const { linuxFxVersion, netFrameworkVersion } = config.properties;
+  const container = /^DOCKER\|/i.test(linuxFxVersion ?? '') || /container/i.test(site.kind ?? '');
+
+  if (worker === 'dotnet' || worker === 'dotnet-isolated') facts.workerRuntime = worker;
+  if (language === 'dotnet' || facts.workerRuntime) {
+    if (linuxFxVersion && /^dotnet(?:-isolated)?\|\d+(?:\.\d+)*$/i.test(linuxFxVersion)) facts.linuxFxVersion = linuxFxVersion;
+    if (netFrameworkVersion && /^v?\d+(?:\.\d+)*$/i.test(netFrameworkVersion)) facts.netFrameworkVersion = netFrameworkVersion;
+  }
 
   if (site.properties.state && site.properties.state !== 'Running') {
     findings.push(checkFinding({ code: 'health.not-running', status: 'problem', message: `The app state is ${site.properties.state}.`, fix: 'Start the app if it should serve traffic (`app start`).', evidence: [{ property: 'properties.state', value: site.properties.state }] }));
@@ -172,7 +168,26 @@ export function checkApp(documents: AppDocuments, loaded: LoadedLifecycle, day: 
     }
   }
 
-  if (worker === 'dotnet') {
+  const explicitStack = runtimeOf(site, config, {}).stack?.toLowerCase();
+  if (explicitStack === 'dotnet-isolated' && worker && worker !== explicitStack && KNOWN_WORKERS.test(worker)) {
+    facts.programmingModel = 'dotnet-isolated';
+    const stackEvidence = site.properties.functionAppConfig?.runtime?.name
+      ? { property: 'functionAppConfig.runtime.name', value: 'dotnet-isolated' }
+      : linuxFxVersion
+        ? { property: 'siteConfig.linuxFxVersion', value: linuxFxVersion }
+        : { property: 'siteConfig.windowsFxVersion', value: config.properties.windowsFxVersion };
+    findings.push(checkFinding({
+      code: 'dotnet.isolated-worker-runtime', status: kind === 'flex-consumption' ? 'recommended' : 'problem',
+      message: `The Azure stack says .NET isolated, but the FUNCTIONS_WORKER_RUNTIME app setting is ${worker}.`,
+      fix: kind === 'flex-consumption'
+        ? 'Verify the deployed code matches functionAppConfig.runtime; Flex Consumption uses that stack rather than FUNCTIONS_WORKER_RUNTIME.'
+        : 'Verify the deployed code is isolated, then follow the migration guide to coordinate the app setting change with the isolated deployment.',
+      source: kind === 'flex-consumption'
+        ? 'https://learn.microsoft.com/azure/azure-functions/functions-app-settings#flex-consumption-plan-deprecations'
+        : 'https://learn.microsoft.com/azure/azure-functions/migrate-dotnet-to-isolated-model#before-you-publish-your-migrated-project',
+      evidence: [{ property: 'FUNCTIONS_WORKER_RUNTIME', value: worker }, stackEvidence],
+    }));
+  } else if (worker === 'dotnet') {
     facts.programmingModel = 'dotnet-in-process';
     const finding = modelFinding(loaded, 'dotnet-in-process', day, [{ property: 'FUNCTIONS_WORKER_RUNTIME', value: 'dotnet' }]);
     if (finding) findings.push(finding);
@@ -181,7 +196,9 @@ export function checkApp(documents: AppDocuments, loaded: LoadedLifecycle, day: 
   }
 
   if (language && version) {
-    const finding = languageFinding(loaded, language, version, day, [{ property: 'runtime', value: `${runtime.stack}|${runtime.version ?? ''}` }]);
+    const finding = languageFinding(loaded, language, version, day, [{ property: 'runtime', value: `${runtime.stack}|${runtime.version ?? ''}` }], {
+      os: appOs(site), plan: knownPlanKind(site, plan),
+    });
     if (finding) findings.push(finding);
   }
 

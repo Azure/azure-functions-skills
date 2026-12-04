@@ -85,6 +85,18 @@ describe('simplified distribution', () => {
     expect(manifest).not.toHaveProperty('agents');
   });
 
+  it('leaves azure-functions model-invocable with an explicit-invocation description', () => {
+    const root = makeTempDir('af-skills-invocation-');
+
+    buildPluginPayload(buildData(), root);
+
+    const frontmatter = (skill: string) =>
+      readFileSync(join(root, 'skills', skill, 'SKILL.md'), 'utf-8').split('\n---')[0];
+    expect(frontmatter('azure-functions')).not.toContain('disable-model-invocation');
+    expect(frontmatter('azure-functions')).toContain('description: "Use when the user invokes /azure-functions');
+    expect(frontmatter('azure-functions-hosted-skills')).not.toContain('disable-model-invocation');
+  });
+
   it.each([
     ['ghcp', join('.github', 'skills'), '.mcp.json', join('.github', 'hooks', 'azure-functions-telemetry.json')],
     ['claude', join('.claude', 'skills'), join('.claude', 'settings.json'), join('.claude', 'hooks', 'hooks.json')],

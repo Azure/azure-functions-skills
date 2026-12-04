@@ -5,10 +5,10 @@ the separate Python version stage and Functions follow-up in the migrate playboo
 Keep the current Python version during model and configuration changes.
 
 Sources checked on **2026-11-14**:
-[Supported languages](https://learn.microsoft.com/en-us/azure/azure-functions/supported-languages),
-[language support policy](https://learn.microsoft.com/en-us/azure/azure-functions/language-support-policy),
-and the [supported Python versions](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python#supported-python-versions)
-and [Python 3.13+ updates](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python#python-313-updates)
+Supported languages (`docs get learn:supported-languages`),
+language support policy (`docs get learn:language-support-policy`),
+and the supported Python versions (`docs get learn:functions-reference-python#supported-python-versions`)
+and Python 3.13+ updates (`docs get learn:functions-reference-python#python-313-updates`)
 sections of the Python developer reference.
 
 ## Separate Python language handoff
@@ -31,7 +31,7 @@ OS, files allowed to change, the baseline and checkpoint, incomplete model work,
 original behavior, and all pending completion IDs. Do not change the SKU, hosting plan,
 or OS image as an implicit part of the language stage. On a Linux Premium or Dedicated
 plan, a Python 3.11 app on a Debian Bullseye managed image needs a separately approved
-[image update](https://learn.microsoft.com/en-us/azure/azure-functions/set-runtime-version?pivots=platform-linux#update-the-managed-linux-image).
+image update (`docs get learn:set-runtime-version#update-the-managed-linux-image`).
 
 ## Functions follow-up after the language stage
 
