@@ -3,7 +3,7 @@
   "tools": {
     "node": {
       "probes": ["node"],
-      "reason": "Runs the azure-functions-common scripts and the telemetry hooks.",
+      "reason": "Runs the azure-functions tool (functions.mjs) and the telemetry hooks.",
       "docs": "https://nodejs.org/en/download",
       "commands": {
         "windows": "winget install --exact --id OpenJS.NodeJS.LTS",
@@ -23,7 +23,7 @@
     },
     "az": {
       "probes": ["az"],
-      "reason": "Azure CLI is used for sign-in, diagnostics, and resource inspection.",
+      "reason": "Azure CLI sign-in supplies the token the azure-functions tool uses for Azure REST calls.",
       "docs": "https://learn.microsoft.com/cli/azure/install-azure-cli",
       "commands": {
         "windows": "winget install --exact --id Microsoft.AzureCLI",

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { validateSkills } from '../src/build/validate-skills.js';
+import type { LearnIndex } from '../src/tools/app/learn.js';
 import { createTempDir, removeDir } from './helpers/fs.js';
 
 let fixtureDir = '';
@@ -35,6 +37,45 @@ afterEach(() => {
 });
 
 describe('validateSkills', () => {
+  it('checks nested Markdown for Learn article and section references, accepting aliases', () => {
+    const skillsDir = createFixture();
+    writeSkill(skillsDir, 'azure-functions');
+    const skillDir = join(skillsDir, 'azure-functions');
+    const index: LearnIndex = {
+      schemaVersion: 1,
+      source: { repository: 'test', commit: 'test', generatedAt: 'test', license: 'test', attribution: 'test' },
+      articles: [{
+        id: 'service/guide', title: 'Guide', url: 'https://example.test/guide',
+        sections: [{ id: 'example_section', aliases: ['example-section'], title: 'Example', text: 'Text' }],
+      }],
+    };
+    mkdirSync(join(skillDir, 'assets'));
+    writeFileSync(join(skillDir, 'assets', 'learn-index.json.gz'), gzipSync(JSON.stringify(index)));
+    const referenceDir = join(skillDir, 'references', 'migrate');
+    mkdirSync(referenceDir, { recursive: true });
+    writeFileSync(join(referenceDir, 'guide.md'), [
+      'Get `learn:service/guide` or `learn:service/guide#example_section` (`learn:service/guide#example-section`).',
+      'Missing: `learn:absent` and `learn:service/guide#absent`.',
+      'Syntax: `learn:<article>#<section>`.',
+    ].join('\n'));
+
+    const result = validateSkills(skillsDir);
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      { skillId: 'azure-functions', file: 'references/migrate/guide.md', message: 'Unresolved Learn reference on line 2: learn:absent' },
+      { skillId: 'azure-functions', file: 'references/migrate/guide.md', message: 'Unresolved Learn reference on line 2: learn:service/guide#absent' },
+    ]);
+  });
+
+  it('reports a missing Learn cache when validating the Azure Functions skill', () => {
+    const skillsDir = createFixture();
+    writeSkill(skillsDir, 'azure-functions');
+    expect(validateSkills(skillsDir)).toEqual({
+      valid: false,
+      errors: [{ skillId: 'azure-functions', file: 'assets/learn-index.json.gz', message: 'Missing Learn cache. Run npm run generate:docs-index.' }],
+    });
+  });
+
   it('accepts valid skill templates', () => {
     const skillsDir = createFixture();
     writeSkill(skillsDir, 'first-skill');

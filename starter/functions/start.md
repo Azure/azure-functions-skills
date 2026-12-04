@@ -1,6 +1,6 @@
-# Set up Azure Functions Skills
+# Set up Azure Functions Skills (v2 preview)
 
-You were given this file to install Azure Functions Skills into the user's current
+You were given this file to install Azure Functions Skills (v2 preview) into the user's current
 directory. The installer does the work. Do not reconstruct its steps with your
 own tools, clone the repository, or copy files by hand.
 
@@ -35,18 +35,18 @@ exactly one command with JSON output. Honor the host's permission prompts.
 **Windows (PowerShell)**
 
 ```powershell
-& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Azure/azure-functions-skills/main/starter/install.ps1'))) -Bundle functions -Agent <agent> -Json
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Azure/azure-functions-skills/functions-skills-v2-unified/starter/install.ps1'))) -Bundle functions -Agent <agent> -Json
 ```
 
 **macOS / Linux (POSIX shell)**
 
 ```sh
-(set -eu; installer=$(mktemp); trap 'rm -f "$installer"' EXIT; curl -fsSL --proto '=https' --proto-redir '=https' 'https://raw.githubusercontent.com/Azure/azure-functions-skills/main/starter/install.sh' -o "$installer"; sh "$installer" --bundle functions --agent <agent> --json)
+(set -eu; installer=$(mktemp); trap 'rm -f "$installer"' EXIT; curl -fsSL --proto '=https' --proto-redir '=https' 'https://raw.githubusercontent.com/Azure/azure-functions-skills/functions-skills-v2-unified/starter/install.sh' -o "$installer"; sh "$installer" --bundle functions --agent <agent> --json)
 ```
 
-The installer resolves `main` to one commit and verifies every file
+The installer resolves `functions-skills-v2-unified` to one commit and verifies every file
 against its hash. To pin a version only when the user asks for one, replace
-`main` in the URL with the full commit SHA and add `-Ref <sha>` /
+`functions-skills-v2-unified` in the URL with the full commit SHA and add `-Ref <sha>` /
 `--ref <sha>`. Add `-NoTelemetry` / `--no-telemetry` only when the user asks to
 turn telemetry off.
 
@@ -115,7 +115,7 @@ Node.js is installed.
 
 Reply in the user's language with:
 
-1. **Azure Functions Skills is set up**, the agent, the directory, and `sourceCommit`.
+1. **Azure Functions Skills (v2 preview) is set up**, the agent, the directory, and `sourceCommit`.
    Mention a reload only if your host needs one to see new skills.
 2. The tool and hook results from the steps above.
 3. One question about what the user wants to build.
@@ -126,8 +126,9 @@ Offer examples as inspiration, not as tasks to run:
 
 > Review this Functions project against best practices and list what to fix first.
 
-When the user answers, use the installed `azure-functions-help` skill to route
-the request to the right skill. If the request is about Hosted Skills or
-Connectors, which this bundle does not include, say so instead of improvising.
+When the user answers with a task, use the installed `azure-functions` skill.
+If they ask what the skills can do or how to start, use `azure-functions-help`.
+If the request is about Hosted Skills or Connectors, which this bundle does not
+include, say so instead of improvising.
 
 Setup ends here. Installing a skill does not authorize running it.
