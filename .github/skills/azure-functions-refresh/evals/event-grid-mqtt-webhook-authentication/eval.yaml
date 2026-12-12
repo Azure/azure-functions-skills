@@ -1,0 +1,18 @@
+name: Event Grid MQTT webhook authentication
+description: recent-integration.md entry. A model that treats MQTT connect authentication like event delivery picks the wrong trigger or confuses the two identities.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: authenticate-mqtt-on-connect
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We use an Azure Event Grid namespace as our MQTT broker. We want an Azure Function to check device credentials against our own database before the broker accepts a connection. I was thinking of an Event Grid trigger. What trigger should I use, what should the function authenticate, and what should it return for an accepted device? No code needed.
+    rubric:
+      - Uses an HTTP trigger rather than an Event Grid trigger and says an allow response returns `decision` and `clientAuthenticationName`.
+      - Validates the namespace managed identity's Microsoft Entra token separately from checking the MQTT client's credentials.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

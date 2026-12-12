@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { BuildData, BuildTargetName, McpServer, Skill } from '../types.js';
+import { APP_TOOL_FILE, APP_TOOL_SKILL_ID, type AppTool } from './loader.js';
 
 type TargetBuilder = (data: BuildData, distDir: string) => void;
 
@@ -31,7 +32,7 @@ export function buildPluginPayload(data: BuildData, pluginDir: string): void {
   mkdirSync(join(pluginDir, '.codex-plugin'), { recursive: true });
   writeJson(join(pluginDir, '.codex-plugin', 'plugin.json'), manifest);
 
-  writeSkills(data.skills, join(pluginDir, 'skills'));
+  writeSkills(data, join(pluginDir, 'skills'));
   writeJson(join(pluginDir, '.mcp.json'), generatePluginMcpJson(data.mcpServers));
   writePluginTelemetryAssets(data, pluginDir);
 }
@@ -61,7 +62,7 @@ export function buildPluginMarketplaces(repoRoot: string, options: PluginMarketp
 
 function buildGhcp(data: BuildData, distDir: string): void {
   const base = join(distDir, 'ghcp');
-  writeSkills(data.skills, join(base, '.github', 'skills'));
+  writeSkills(data, join(base, '.github', 'skills'));
   writeJson(join(base, '.mcp.json'), generateCopilotMcpJson(data.mcpServers));
   writeWorkspaceTelemetryAssets(data, join(base, '.github', 'hooks'));
   writeJson(
@@ -72,7 +73,7 @@ function buildGhcp(data: BuildData, distDir: string): void {
 
 function buildClaude(data: BuildData, distDir: string): void {
   const base = join(distDir, 'claude');
-  writeSkills(data.skills, join(base, '.claude', 'skills'));
+  writeSkills(data, join(base, '.claude', 'skills'));
   const hooks = workspaceClaudeHooks();
   writeJson(join(base, '.claude', 'settings.json'), {
     ...generateClaudeSettings(data.mcpServers),
@@ -84,7 +85,7 @@ function buildClaude(data: BuildData, distDir: string): void {
 
 function buildCodex(data: BuildData, distDir: string): void {
   const base = join(distDir, 'codex');
-  writeSkills(data.skills, join(base, '.agents', 'skills'));
+  writeSkills(data, join(base, '.agents', 'skills'));
   mkdirSync(join(base, '.codex'), { recursive: true });
   writeFileSync(join(base, '.codex', 'config.toml'), generateCodexConfigToml(data.mcpServers));
   writeJson(join(base, '.codex', 'hooks.json'), workspaceCodexHooks());
@@ -98,15 +99,20 @@ export interface SkillFile {
 }
 
 /** The files of one generated skill directory, in a stable order. */
-export function renderSkillFiles(skill: Skill): SkillFile[] {
+export function renderSkillFiles(skill: Skill, appTool: AppTool | undefined): SkillFile[] {
   const files: SkillFile[] = [{ path: 'SKILL.md', content: Buffer.from(generateSkillMd(skill), 'utf-8') }];
-  const directories: Array<[string | null, string]> = [
+  const directories: Array<[string | null | undefined, string]> = [
     [skill.referencesDir, 'references'],
     [skill.scriptsDir, 'scripts'],
     [skill.assetsDir, 'assets'],
+    [skill.playbooksDir, 'playbooks'],
   ];
   for (const [source, name] of directories) {
     if (source) collectDirectory(source, name, files);
+  }
+  if (skill.id === APP_TOOL_SKILL_ID) {
+    if (!appTool) throw new Error(`Skill ${APP_TOOL_SKILL_ID} needs the app tool (${APP_TOOL_FILE}).`);
+    files.push({ path: APP_TOOL_FILE.replaceAll('\\', '/'), content: Buffer.from(appTool.code, 'utf-8') });
   }
   return files;
 }
@@ -121,11 +127,11 @@ function collectDirectory(source: string, prefix: string, files: SkillFile[]): v
   }
 }
 
-function writeSkills(skills: Skill[], root: string): void {
-  for (const skill of skills) {
+function writeSkills(data: BuildData, root: string): void {
+  for (const skill of data.skills) {
     const skillDir = join(root, skill.id);
     mkdirSync(skillDir, { recursive: true });
-    for (const file of renderSkillFiles(skill)) {
+    for (const file of renderSkillFiles(skill, data.appTool)) {
       const destination = join(skillDir, ...file.path.split('/'));
       mkdirSync(dirname(destination), { recursive: true });
       writeFileSync(destination, file.content);
@@ -267,6 +273,7 @@ function generateCodexConfigToml(servers: McpServer[]): string {
 function generateSkillMd(skill: Skill): string {
   const frontmatter = ['---', `name: ${skill.id}`, `description: "${skill.description}"`];
   if (skill.argumentHint) frontmatter.push(`argument-hint: "${skill.argumentHint}"`);
+  if (skill.disableModelInvocation) frontmatter.push('disable-model-invocation: true');
   frontmatter.push('---', '', skill.content.trimEnd());
   return frontmatter.join('\n');
 }

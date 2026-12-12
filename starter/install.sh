@@ -8,7 +8,7 @@ set -eu
 installer_engine=1
 repository='Azure/azure-functions-skills'
 archive_prefix='azure-functions-skills-'
-branch='main'
+branch='functions-skills-v2-unified'
 payload_path='starter'
 api_base='https://api.github.com'
 codeload_base='https://codeload.github.com'

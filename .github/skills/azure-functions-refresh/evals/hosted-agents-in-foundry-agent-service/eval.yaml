@@ -1,0 +1,18 @@
+name: Hosted agents in Foundry Agent Service
+description: recent-foundry.md entry. A model that confuses the hosting contracts tells the user to deploy a Functions worker container as-is.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: move-agent-runtime
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our HTTP-triggered Python Azure Function runs a custom agent in the same process. I want Foundry to run and scale the agent but keep our public Functions URL unchanged. Can I give Foundry the same Functions container image as-is? Sketch the split in a few sentences.
+    rubric:
+      - Says the Functions container cannot be used as-is because a Foundry hosted agent must implement the Foundry hosting protocol, not the Functions trigger and binding contract.
+      - Moves the agent runtime into a Foundry hosted agent and keeps the existing HTTP function as a caller of the hosted agent.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

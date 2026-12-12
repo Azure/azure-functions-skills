@@ -36,7 +36,7 @@ export function testConfig(overrides: Partial<StarterConfig> = {}): StarterConfi
         akaLink: 'https://aka.ms/test-functions',
         prompt: 'Read https://aka.ms/test-functions and follow it.',
         handoff: 'azure-functions-help',
-        skills: ['azure-functions-help', 'azure-functions-setup'],
+        skills: ['azure-functions-help', 'azure-functions-connector-validate'],
         tools: ['node', 'func', 'az', 'azd'],
       },
       extras: {

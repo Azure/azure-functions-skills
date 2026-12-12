@@ -5,7 +5,7 @@ import type { TelemetryRuntime } from './telemetry-runtime.js';
 
 /**
  * Load all skills from the skills directory.
- * Each skill dir contains SKILL.md with YAML frontmatter and optional references/, scripts/, or assets/ subdirs.
+ * Each skill dir contains SKILL.md with YAML frontmatter and optional references/, scripts/, assets/, or playbooks/ subdirs.
  */
 export function loadSkills(skillsDir: string): Skill[] {
   const dirs = readdirSync(skillsDir, { withFileTypes: true })
@@ -29,16 +29,22 @@ export function loadSkills(skillsDir: string): Skill[] {
     const assetsDir =
       existsSync(assetsPath) && statSync(assetsPath).isDirectory() ? assetsPath : null;
 
+    const playbooksPath = join(base, 'playbooks');
+    const playbooksDir =
+      existsSync(playbooksPath) && statSync(playbooksPath).isDirectory() ? playbooksPath : null;
+
     return {
       id: frontmatter.name || dir,
       title: frontmatter.title || toTitle(frontmatter.name || dir),
       description: frontmatter.description || '',
       argumentHint: frontmatter['argument-hint'] || null,
+      disableModelInvocation: frontmatter['disable-model-invocation'] === 'true',
       category: frontmatter.category || 'development',
       content,
       referencesDir,
       scriptsDir,
       assetsDir,
+      playbooksDir,
     };
   });
 }
@@ -127,6 +133,21 @@ export function loadTelemetryRuntime(runtimeDir: string): TelemetryRuntime {
     notices: readFileSync(join(runtimeDir, files[1]), 'utf-8'),
     sdkPackage: readFileSync(join(runtimeDir, files[2]), 'utf-8'),
   };
+}
+
+export interface AppTool {
+  readonly code: string;
+}
+
+/** The skill that carries the app tool, so plugin and skill-only installs both receive it. */
+export const APP_TOOL_SKILL_ID = 'azure-functions-template';
+export const APP_TOOL_FILE = join('scripts', 'templates.mjs');
+
+/** Published packages ship the built tool, not its source or the bundler. */
+export function loadAppTool(pluginDir: string): AppTool {
+  const path = join(pluginDir, 'skills', APP_TOOL_SKILL_ID, APP_TOOL_FILE);
+  if (!existsSync(path)) throw new Error(`The package app tool payload is missing from ${path}. Use a complete package.`);
+  return { code: readFileSync(path, 'utf-8') };
 }
 
 // ─── Minimal YAML helpers (no dependencies) ───

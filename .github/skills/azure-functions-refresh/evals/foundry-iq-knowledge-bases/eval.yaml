@@ -1,0 +1,18 @@
+name: Foundry IQ knowledge bases
+description: recent-foundry.md entry. A model keeps custom retrieval or recommends a preview Search API for query planning and answer synthesis.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: replace-handwritten-retrieval
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function searches two document sources, merges the hits, and calls a model to write an answer with citations. We'd like Azure AI Search to handle query planning and answer synthesis, but our release policy forbids preview APIs. Can we remove that code from the function? Give me the approach, the REST API version, and what to check about our sources.
+    rubric:
+      - Recommends a Foundry IQ knowledge base in Azure AI Search for query planning across configured sources and answer synthesis with citations, conditional on support for the source types.
+      - Identifies Search REST API 2026-10-01 as GA for query planning and answer synthesis without assuming every knowledge base feature or source type is GA.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

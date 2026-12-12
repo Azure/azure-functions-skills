@@ -37,7 +37,7 @@ afterEach(() => {
 describe('validateSkills', () => {
   it('accepts valid skill templates', () => {
     const skillsDir = createFixture();
-    writeSkill(skillsDir, 'first-skill');
+    writeSkill(skillsDir, 'azure-functions');
     writeSkill(skillsDir, 'second-skill');
 
     const result = validateSkills(skillsDir);

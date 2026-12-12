@@ -1,0 +1,18 @@
+name: App Service on Azure Stack Hub retirement
+description: recent-hosting.md entry. A model that misses the end of new installations recommends a second Azure Stack Hub App Service installation.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: stack-hub-exit-plan
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We're retiring one Azure Stack Hub stamp in 2027. It hosts a Function App and a web app on App Service. Can we install App Service on a second stamp and move both apps there as our supported landing spot? Public Azure is an option if not. Give me the short version.
+    rubric:
+      - Says new App Service installations on Azure Stack Hub have been unsupported since September 30, 2026, and distinguishes that cutoff from the September 30, 2029 retirement.
+      - Recommends a supported Azure Functions plan in public Azure for the function app and public Azure App Service for the web app, rather than a new Stack Hub installation.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

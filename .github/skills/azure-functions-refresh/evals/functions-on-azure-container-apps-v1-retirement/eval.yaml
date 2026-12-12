@@ -1,0 +1,18 @@
+name: Functions on Azure Container Apps V1 retirement
+description: recent-hosting.md entry. A model that misses the V1 retirement keeps the Microsoft.Web proxy in production.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: container-host-upgrade
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our queue-triggered Function uses Azure Container Apps, but the Function itself shows up as a Microsoft.Web resource that proxies to the container app. Can we keep that setup through October 2027 if we rebuild the image with a newer Functions runtime? If not, what resource should we move to, and can we reuse the image? Keep it brief.
+    rubric:
+      - Says V1 retires on September 29, 2027, after which the app stops running (serving requests or processing events), and does not suggest that rebuilding the image avoids retirement.
+      - Recommends V2 as a native Microsoft.App/containerApps resource with kind=functionapp and says the existing image can be reused without a function code rewrite.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

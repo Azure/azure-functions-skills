@@ -1,0 +1,18 @@
+name: Key Vault HSM Platform 1 key retirement
+description: recent-data-network.md entry. A model that misses the retirement leaves a workload pinned to a Platform 1 version or assumes one rotation migrates existing ciphertext.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: pinned-encryption-key
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function encrypts records with a Key Vault key and pins its version in an app setting. The current version shows hsmPlatform as 1. Is rotating the key in Key Vault enough, or do I need to change the function or handle records it already encrypted? Give me a short migration plan.
+    rubric:
+      - States that Platform 1 key support ends on September 15, 2028, and recommends creating or rotating to a Platform 2 key version and updating the pinned setting.
+      - Says rotation does not re-encrypt existing application ciphertext and calls for rekeying it or retaining access to its old key version for decryption until migration.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

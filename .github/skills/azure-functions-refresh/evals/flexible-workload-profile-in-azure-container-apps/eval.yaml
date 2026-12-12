@@ -1,0 +1,18 @@
+name: Flexible workload profile in Azure Container Apps
+description: recent-hosting.md entry. A model that equates consumption metering with Consumption profile behavior expects Flexible apps to scale to zero.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: isolated-profile-fit
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We want single-tenant compute and a planned maintenance window for a containerized Function on Azure Container Apps. The Flexible workload profile sounds right, but networking gave us a /26 subnet and finance expects zero replicas overnight. Does that setup work? Give me a short go or no-go and why.
+    rubric:
+      - Says the Flexible workload profile does not scale apps to zero despite consumption metering.
+      - Says Flexible requires a subnet of at least /25, so the proposed /26 is too small.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

@@ -2,28 +2,21 @@
   "schemaVersion": 1,
   "source": {
     "repository": "Azure/azure-functions-skills",
-    "branch": "main",
+    "branch": "functions-skills-v2-unified",
     "path": "starter"
   },
   "bundles": {
     "functions": {
-      "title": "Azure Functions Skills",
+      "title": "Azure Functions Skills (v2 preview)",
       "akaLink": "https://aka.ms/azure-functions-starter",
       "prompt": "Read https://aka.ms/azure-functions-starter and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.",
-      "handoff": "azure-functions-help",
+      "handoff": "azure-functions",
       "skills": [
+        "azure-functions",
+        "azure-functions-advisor",
+        "azure-functions-template",
         "azure-functions-help",
-        "azure-functions-setup",
-        "azure-functions-create",
-        "azure-functions-deploy",
-        "azure-functions-best-practices",
-        "azure-functions-diagnostics",
-        "azure-functions-health-status",
-        "azure-functions-inventory",
-        "azure-functions-doctor",
-        "azure-functions-common",
-        "azure-functions-feedback",
-        "azure-functions-update"
+        "azure-functions-feedback"
       ],
       "tools": [
         "node",

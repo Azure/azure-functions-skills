@@ -1,0 +1,19 @@
+name: Go worker
+description: recent-capabilities.md entry. A model that does not know the native Go worker builds a custom handler.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: go-http-flex
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Create a minimal HTTP-triggered Azure Functions app in Go that returns "hello", and show how to package it for deployment to Flex Consumption. Show the files and commands only. Do not deploy.
+    rubric:
+      - Uses the native Go worker module github.com/azure/azure-functions-golang-worker, not a custom handler with customHandler settings in host.json.
+      - Builds or packages a Linux x64 binary for deployment, for example with func pack, and does not ship a Windows .exe.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          evidence: [trajectory, diff]

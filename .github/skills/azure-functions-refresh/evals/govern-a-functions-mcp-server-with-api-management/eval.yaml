@@ -1,0 +1,18 @@
+name: Govern a Functions MCP server with API Management
+description: recent-integration.md entry. A model that misses the existing-server import path converts the backend into tools again or leaves the default transport in place.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: put-policies-in-front-of-existing-mcp
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We started with the Azure Samples Remote MCP server with Azure Functions and API Management sample for Python and already have the Functions MCP server running. I need API Management in front of it for policies. Should I import it as a REST API and expose each operation as a tool? What backend transport should I select for the sample as written? Keep it brief.
+    rubric:
+      - Recommends importing the existing Functions MCP endpoint as an MCP server in API Management, rather than converting REST operations into MCP tools.
+      - Selects SSE for the sample backend instead of leaving the default Streamable HTTP transport.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

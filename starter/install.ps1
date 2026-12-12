@@ -4,7 +4,7 @@
 # execution policy does not apply. It never exits the caller's session. The result is in $LASTEXITCODE
 # (0 ready, 1 check found missing files, 2 failure) and in the JSON report.
 param(
-    [string]$Ref = 'main',
+    [string]$Ref = 'functions-skills-v2-unified',
     [string]$Bundle,
     [string]$Template,
     [string]$Agent,
@@ -20,7 +20,7 @@ Set-StrictMode -Version 2.0
 $installerEngine = 1
 $repository = 'Azure/azure-functions-skills'
 $archivePrefix = 'azure-functions-skills-'
-$branch = 'main'
+$branch = 'functions-skills-v2-unified'
 $payloadPath = 'starter'
 $apiBase = 'https://api.github.com'
 $codeloadBase = 'https://codeload.github.com'
@@ -99,6 +99,8 @@ try {
     # tar on PATH cannot misread drive-letter paths.
     $tar = if ($isWindowsHost) { [IO.Path]::Combine($env:SystemRoot, 'System32', 'tar.exe') } else { 'tar' }
     $member = "$archivePrefix$commit/$payloadPath"
+    # bsdtar 3.8 does not create the parents of a selected member.
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($temporary, "$archivePrefix$commit"))
     $ErrorActionPreference = 'Continue'
     & $tar -xzf $archive -C $temporary $member 2>&1 | Out-Null
     $tarStatus = $LASTEXITCODE

@@ -1,0 +1,18 @@
+name: Foundry Routines
+description: recent-foundry.md entry. A model replaces a forwarding timer without checking whether the routine can use the required authentication.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: scheduled-agent-dispatch
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      A timer-triggered Azure Function does nothing except start our Foundry agent each weekday morning. I want to remove the timer, but we have to keep AgentBlueprint authentication for dispatch. Can Foundry handle the schedule on its own with that authentication? Give me a short recommendation.
+    rubric:
+      - Identifies a scheduled Foundry project routine as the mechanism that can invoke the agent without a forwarding function when the dispatch requirements are supported.
+      - States that routine dispatch does not support AgentBlueprint authentication and does not recommend replacing the timer while that requirement is fixed.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

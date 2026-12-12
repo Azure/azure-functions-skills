@@ -1,0 +1,18 @@
+name: Confidential compute in Azure Container Apps
+description: recent-hosting.md entry. A model that mistakes confidential compute for an app setting leaves the Function on a standard workload profile.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: protect-function-memory
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our containerized Azure Function runs on a standard dedicated workload profile in Azure Container Apps. It decrypts records in memory, and security now requires hardware-backed protection while those records are in use. Can I enable that on the current app or revision, or do I need to change where it runs? Keep the answer short.
+    rubric:
+      - Says confidential compute is available for Functions on Container Apps and puts the hardware-backed protection on a DC-series dedicated workload profile rather than an app or revision toggle.
+      - Says to assign the function app to the DC-series profile and check that the target region offers the profile.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

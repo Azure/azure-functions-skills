@@ -1,0 +1,18 @@
+name: External model gateways for Foundry Agent Service
+description: recent-foundry.md entry. A model routes the function to the model gateway or gives Foundry a bare gateway URL for Responses routing.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: gateway-behind-agent
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function calls a Foundry prompt agent. Platform wants all of that agent's model traffic to go through Azure API Management, and the model uses the Responses API. Which endpoint should the function call, and what base URL should I put in the Foundry project connection? Keep it short.
+    rubric:
+      - Keeps the function calling the Foundry agent and puts the model gateway behind the agent through a Foundry project connection.
+      - Specifies an OpenAI v1 base URL ending in /openai/v1 for Responses routing and says the chosen gateway connection and model must support Responses.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

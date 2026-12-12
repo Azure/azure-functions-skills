@@ -1,0 +1,18 @@
+name: Scale rule overrides for Functions on Azure Container Apps
+description: recent-hosting.md entry. A model that assumes custom rules are additive leaves triggers without scaling or rolls back the override incorrectly.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: queue-scaler-change
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our native Azure Function on Container Apps has an HTTP trigger and a queue trigger. I want to tune the queue scaler without losing HTTP scaling. If I add only the queue rule to the container app, what happens to the generated rules? What should my ARM PATCH set to turn on custom rules, and what should it set to roll back? A short answer is enough.
+    rubric:
+      - Identifies properties.template.scale.allowScalingRuleOverride=true and template.scale.rules, and says custom rules replace all generated rules, so preserving HTTP scaling requires an explicit HTTP rule too.
+      - Restores platform-managed scaling by setting allowScalingRuleOverride to false and sending rules set to an empty array in the same PATCH.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
