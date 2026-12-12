@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { buildPluginPayload, buildTarget } from '../src/build/build-target.js';
-import { loadHooks, loadMcpServers, loadSkills } from '../src/build/loader.js';
+import { loadHooks, loadMcpServers, loadSkills, parseMarkdownFrontmatter } from '../src/build/loader.js';
 import { buildTelemetryRuntime } from '../src/build/telemetry-runtime.js';
 import { buildAppTool } from '../src/build/app-tool-runtime.js';
 import type { BuildData, BuildTargetName } from '../src/types.js';
@@ -61,6 +61,8 @@ describe('simplified distribution', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(output, 'plugin', 'azure-functions-skills', 'hooks', 'runtime', 'telemetry.mjs'), 'utf-8'))
       .toBe(readFileSync(join(plugin, 'hooks', 'runtime', 'telemetry.mjs'), 'utf-8'));
+    expect(readFileSync(join(output, 'plugin', 'azure-functions-skills', 'skills', 'azure-functions-template', 'scripts', 'templates.mjs'), 'utf-8'))
+      .toBe(readFileSync(join(plugin, 'skills', 'azure-functions-template', 'scripts', 'templates.mjs'), 'utf-8'));
   }, 60_000);
 
   it('builds one plugin payload containing only skills, MCP, telemetry hooks, and manifests', () => {
@@ -74,6 +76,12 @@ describe('simplified distribution', () => {
     expect(existsSync(join(root, 'hooks', 'hooks.json'))).toBe(true);
     expectLocalTelemetry(root, 'hooks', 'skills');
     expectWorkflowAssets(root, 'skills');
+    const result = spawnSync(process.execPath, [join(root, 'skills', 'azure-functions-template', 'scripts', 'templates.mjs'), '--help'], {
+      cwd: root, encoding: 'utf-8', timeout: 10_000,
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const help = JSON.parse(result.stdout) as { data: { usage: string }[] };
+    expect(help.data.map(({ usage }) => usage.split(' ')[0])).toEqual(['list', 'get']);
     expect(existsSync(join(root, 'agents'))).toBe(false);
     expect(existsSync(join(root, 'prompts'))).toBe(false);
 
@@ -85,16 +93,17 @@ describe('simplified distribution', () => {
     expect(manifest).not.toHaveProperty('agents');
   });
 
-  it('leaves azure-functions model-invocable with an explicit-invocation description', () => {
+  it('routes Azure Functions tasks to azure-functions without requiring explicit invocation', () => {
     const root = makeTempDir('af-skills-invocation-');
 
     buildPluginPayload(buildData(), root);
 
     const frontmatter = (skill: string) =>
-      readFileSync(join(root, 'skills', skill, 'SKILL.md'), 'utf-8').split('\n---')[0];
-    expect(frontmatter('azure-functions')).not.toContain('disable-model-invocation');
-    expect(frontmatter('azure-functions')).toContain('description: "Use when the user invokes /azure-functions');
-    expect(frontmatter('azure-functions-hosted-skills')).not.toContain('disable-model-invocation');
+      parseMarkdownFrontmatter(readFileSync(join(root, 'skills', skill, 'SKILL.md'), 'utf-8')).frontmatter;
+    expect(frontmatter('azure-functions')).not.toHaveProperty('disable-model-invocation');
+    expect(frontmatter('azure-functions').description).toMatch(/^Load before writing, changing, upgrading/);
+    expect(frontmatter('azure-functions').description).toContain('use azure-functions-hosted-skills');
+    expect(frontmatter('azure-functions-hosted-skills')).not.toHaveProperty('disable-model-invocation');
   });
 
   it.each([
@@ -129,11 +138,11 @@ function expectWorkflowAssets(root: string, skillsPath: string): void {
   for (const path of [
     join(skill, 'references', 'dynamic-workflows.md'),
     join(skill, 'assets', 'infra', 'app', 'durable-task-scheduler.bicep'),
-    join('azure-functions', 'playbooks', 'inspect.md'),
   ]) {
     expect(readFileSync(join(root, skillsPath, path), 'utf-8'))
       .toBe(readFileSync(join(TEMPLATES_DIR, 'skills', path), 'utf-8'));
   }
+  expect(existsSync(join(root, skillsPath, 'azure-functions-template', 'scripts', 'templates.mjs'))).toBe(true);
 }
 
 function expectLocalTelemetry(root: string, hooksPath: string, skillsPath: string): void {
@@ -148,13 +157,12 @@ function expectLocalTelemetry(root: string, hooksPath: string, skillsPath: strin
     expect(content).not.toMatch(/\b(?:npx|npm|curl|wget)\b/);
   }
   for (const path of [
-    join(skillsPath, 'azure-functions', 'playbooks', 'deploy.md'),
     join(skillsPath, 'azure-functions-hosted-skills', 'SKILL.md'),
     join(skillsPath, 'azure-functions-hosted-skills', 'references', 'infra-and-deployment.md'),
   ]) {
     const content = readFileSync(join(root, path), 'utf-8');
     expect(content).not.toContain('Automatic plugin telemetry is temporarily disabled.');
-    if (path.endsWith('infra-and-deployment.md') || path.endsWith('deploy.md')) {
+    if (path.endsWith('infra-and-deployment.md')) {
       expect(content).toContain('telemetry.mjs');
       expect(content).toContain('deployment-observed');
       expect(content).not.toContain('npx -y @azure/functions-skills');

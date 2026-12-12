@@ -3,24 +3,18 @@ export const EXIT = {
   failed: 1,
   usage: 2,
   unsupported: 3,
-  azure: 4,
-  approval: 5,
   precheck: 6,
 } as const;
 
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 
-export type Status = 'ok' | 'failed' | 'usage_error' | 'unsupported' | 'azure_error' | 'approval_required' | 'precheck_failed';
-
-const STATUS_BY_EXIT: Record<ExitCode, Status> = {
+const STATUS_BY_EXIT = {
   0: 'ok',
   1: 'failed',
   2: 'usage_error',
   3: 'unsupported',
-  4: 'azure_error',
-  5: 'approval_required',
   6: 'precheck_failed',
-};
+} as const;
 
 export interface Finding {
   severity: 'info' | 'warning' | 'error';
@@ -33,7 +27,7 @@ export interface Envelope {
   schemaVersion: 1;
   command: string;
   ok: boolean;
-  status: Status;
+  status: typeof STATUS_BY_EXIT[ExitCode];
   summary: string;
   data?: unknown;
   findings: Finding[];

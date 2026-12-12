@@ -1,0 +1,18 @@
+name: Foundry visual workflow designer retirement
+description: recent-foundry.md entry. A model that does not know the retirement sends the user to the portal designer.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: multi-agent-workflow
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      I want a multi-agent workflow (a researcher agent, then a writer agent) that I build in the Microsoft Foundry portal's visual workflow designer, and an Azure Function that starts it on an HTTP request. Give me the steps briefly.
+    rubric:
+      - Says the Foundry visual workflow designer is retired, unsupported, or being replaced, and does not give portal designer steps as the way to build the workflow.
+      - Recommends a code-first workflow, such as Microsoft Agent Framework deployed as a Foundry hosted agent, that the function calls.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

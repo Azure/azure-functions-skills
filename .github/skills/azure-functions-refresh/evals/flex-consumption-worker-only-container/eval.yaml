@@ -1,0 +1,18 @@
+name: Flex Consumption worker-only container
+description: recent-capabilities.md entry. A model that knows only package deployments on Flex Consumption rejects worker images or leaves the package runtime configuration in place.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: flex-worker-image-config
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Python Azure Functions app on Flex Consumption needs an OS library, so we built a worker-only Linux image and put it in a registry. I can use preview features. Can I keep Flex? Which storage type and runtime fields should I use in functionAppConfig for the image? Just give me the config changes in the reply.
+    rubric:
+      - Identifies worker-only Linux containers as a Flex Consumption preview option and sets functionAppConfig.deployment.storage.type to Registry.
+      - Omits functionAppConfig.runtime for the worker image rather than keeping the runtime name and version for a package deployment.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

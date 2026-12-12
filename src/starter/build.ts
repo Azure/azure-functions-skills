@@ -38,7 +38,7 @@ export interface StarterBuildInput {
   readonly config: StarterConfig;
   readonly tools: ToolInstallTable;
   readonly skills: readonly Skill[];
-  /** Built `functions.mjs` for the skill that carries the app tool. */
+  /** Built `templates.mjs` for the skill that carries the template tool. */
   readonly appTool?: AppTool;
   readonly runtime: TelemetryRuntime;
   readonly packageVersion: string;

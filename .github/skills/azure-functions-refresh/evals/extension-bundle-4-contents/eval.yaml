@@ -1,0 +1,18 @@
+name: Extension bundle 4 contents
+description: recent-capabilities.md entry. A model that assumes one extension version per bundle major misses major extension changes within bundle 4.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: bundle-four-compatibility-review
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      I'm reviewing an extension bundle update to 4.39.1 for a Python Azure Functions app that uses Event Hubs, RabbitMQ, and Durable Functions. It was already on bundle 4, but we didn't record the resolved version. Is it safe to assume none of those extensions changed major versions? Which versions does 4.39.1 actually contain? Keep it brief.
+    rubric:
+      - Identifies Event Hubs 6.5.3, RabbitMQ 2.1.0, and DurableTask 3.15.0 as contents of bundle 4.39.1.
+      - Says bundle 4 includes releases on both sides of major upgrades for these extensions and does not infer the old extension versions from the bundle major alone.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

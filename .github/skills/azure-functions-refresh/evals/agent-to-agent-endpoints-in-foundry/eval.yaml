@@ -1,0 +1,18 @@
+name: Agent-to-Agent endpoints in Foundry
+description: recent-foundry.md entry. A model assumes unversioned A2A requests use 1.0 or carry over unchanged to native hosted agents.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: hosted-agent-protocol-version
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function calls a regular Foundry agent over A2A without specifying a protocol version. We're moving to a hosted agent with its own native A2A server. Can I leave the version unset when I switch endpoints, or does the caller need a change? Give me the short answer.
+    rubric:
+      - Says that omitting the A2A version defaults to 0.3 and that native hosted agents do not support 0.3.
+      - Tells the Functions caller to select A2A 1.0 explicitly for the native hosted agent endpoint.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

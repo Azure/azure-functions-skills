@@ -1,0 +1,18 @@
+name: Azure AI Gateway
+description: recent-integration.md entry. A model that knows only the API Management preview misses the managed service or assumes its backend network can be changed later.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: plan-shared-model-gateway
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Several of our Azure Functions need to call models through a shared gateway. I remember Azure AI Gateway as a preview tier of API Management. Is there a generally available managed option now? We'd like to start with public model backends and switch the same gateway to private backend connectivity later. Can that plan work? Keep it brief.
+    rubric:
+      - Identifies Azure AI Gateway as a generally available managed service rather than only a preview tier of API Management.
+      - Says the backend network configuration is set at gateway creation and cannot be changed on that gateway later.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

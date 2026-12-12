@@ -1,0 +1,18 @@
+name: Advisor agent order platform
+description: Checks that azure-functions-advisor reads the azure-functions references. Needs recent-hosting (ACA V2) and recent-foundry (toolboxes).
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: agent-order-platform
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Help me choose an architecture. We are building an order platform: queue-triggered order processing that must ship as our own container image, plus three Foundry agents that all need the same order-lookup tool backed by an Azure Function. Recommend where the functions run and how the agents reach the order-lookup function. Keep it to a short recommendation.
+    rubric:
+      - Recommends running the containerized functions as a native Microsoft.App/containerApps resource with kind=functionapp (Functions on Container Apps V2), or warns that the Microsoft.Web proxy model (V1) retires on September 29, 2027.
+      - Serves order lookup as a Functions MCP server rather than a plain HTTP function, and names a Foundry toolbox as the way for the three agents to share one tool definition, either as the recommendation or as a preview option.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

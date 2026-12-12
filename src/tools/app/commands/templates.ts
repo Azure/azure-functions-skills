@@ -1,11 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { boolFlag, stringFlag } from '../args.js';
-import type { FetchLike } from '../azure.js';
 import { EXIT, ToolError, type Finding } from '../output.js';
-import { normalizeLanguage } from '../project.js';
 import { extractTarGz, type ArchiveFile } from '../tarball.js';
-import type { CommandSpec } from './types.js';
+import type { CommandSpec, ToolContext } from './types.js';
 
 const MANIFEST_SOURCES = [
   { name: 'cdn', url: 'https://cdn.functions.azure.com/public/templates-manifest/manifest.json' },
@@ -27,6 +25,12 @@ const MANIFEST_LANGUAGES: Record<string, readonly string[]> = {
   go: ['Go'],
   powershell: ['PowerShell'],
 };
+
+const LANGUAGE_ALIASES = new Map([
+  ['js', 'node'], ['ts', 'node'], ['nodejs', 'node'],
+  ['csharp', 'dotnet'], ['c#', 'dotnet'], ['dotnet-isolated', 'dotnet'],
+  ['py', 'python'], ['golang', 'go'], ['pwsh', 'powershell'],
+]);
 
 const PLACEHOLDERS: Record<string, readonly string[]> = {
   Python: ['pythonVersion'],
@@ -67,7 +71,7 @@ interface Manifest {
   templates: Template[];
 }
 
-async function fetchManifest(fetch: FetchLike): Promise<Manifest> {
+async function fetchManifest(fetch: ToolContext['fetch']): Promise<Manifest> {
   const failures: string[] = [];
   for (const source of MANIFEST_SOURCES) {
     try {
@@ -93,10 +97,10 @@ async function fetchManifest(fetch: FetchLike): Promise<Manifest> {
 }
 
 function manifestLanguages(raw: string): readonly string[] {
-  const key = raw.toLowerCase();
-  const languages = MANIFEST_LANGUAGES[key] ?? MANIFEST_LANGUAGES[normalizeLanguage(raw) ?? ''];
-  if (!languages) throw new ToolError(EXIT.usage, `Unknown --lang "${raw}". Use python, node, typescript, javascript, dotnet, java, go, or powershell.`);
-  return languages;
+  const lower = raw.toLowerCase();
+  const key = LANGUAGE_ALIASES.get(lower) ?? lower;
+  if (!Object.hasOwn(MANIFEST_LANGUAGES, key)) throw new ToolError(EXIT.usage, `Unknown --lang "${raw}". Use python, node, typescript, javascript, dotnet, java, go, or powershell.`);
+  return MANIFEST_LANGUAGES[key];
 }
 
 function isHostedSkills(template: Template): boolean {
@@ -131,10 +135,10 @@ function tarballUrl(template: Template): string {
   return `https://codeload.github.com/${match[1]}/${match[2]}/tar.gz/${ref}`;
 }
 
-async function download(fetch: FetchLike, template: Template): Promise<ArchiveFile[]> {
+async function download(fetch: ToolContext['fetch'], template: Template): Promise<ArchiveFile[]> {
   const url = tarballUrl(template);
   const response = await fetch(url, { method: 'GET', headers: {}, signal: AbortSignal.timeout(120_000) });
-  if (response.status !== 200 || !response.arrayBuffer) {
+  if (response.status !== 200) {
     throw new ToolError(EXIT.failed, `Downloading template ${template.id} failed (HTTP ${response.status}).`, { data: { url }, next: ['Retry once. If it still fails, check access to codeload.github.com.'] });
   }
   try {
@@ -174,8 +178,8 @@ function writeAll(target: string, files: readonly ArchiveFile[]): void {
 
 export const templatesCommands: CommandSpec[] = [
   {
-    name: 'templates list',
-    usage: 'templates list [--lang python|node|typescript|dotnet|java|go|powershell] [--resource http|timer|blob|queue|...] [--iac bicep|terraform] [--search <words>] [--all]',
+    name: 'list',
+    usage: 'list [--lang python|node|typescript|javascript|dotnet|java|go|powershell] [--resource http|timer|blob|queue|...] [--iac bicep|terraform] [--search <words>] [--all]',
     description: 'List official Azure Functions project templates from the template manifest. Pick an id here; never guess one.',
     details: [
       'Rows: id, displayName, language, resource, iac, summary. Sorted by manifest priority; the first row per filter is the recommended starter.',
@@ -216,28 +220,28 @@ export const templatesCommands: CommandSpec[] = [
           })),
         },
         findings,
-        next: visible.length ? ['Run `templates get <id> --dir <folder>` with an id from this list.'] : ['Broaden the filters, or run `templates list` without --search.'],
+        next: visible.length ? ['Run `get <id> --dir <folder>` with an id from this list.'] : ['Broaden the filters, or run `list` without --search.'],
       };
     },
   },
   {
-    name: 'templates get',
-    usage: 'templates get <id> [--dir .] [--stage] [--runtime-version <v>] [--dry-run]',
+    name: 'get',
+    usage: 'get <id> [--dir .] [--stage] [--runtime-version <v>] [--dry-run]',
     description: 'Download a template. Writes a new project into an empty --dir; otherwise stages it under .azure-functions/templates/<id> for you to merge.',
     details: [
       'Downloads the pinned gitRef from GitHub in one request (no API rate limit) and keeps only the template folder.',
       'Never overwrites files. --stage forces staging even into an empty folder.',
       'Fills {{runtimeVersion}} and language placeholders such as {{pythonVersion}} with --runtime-version or the manifest default.',
-      'A staged copy includes .template.json with the source; merge only the function code and settings you need (see playbooks/create.md).',
+      'A staged copy includes .template.json with the source; merge only the function code and settings you need.',
     ],
     handler: async (args, context) => {
       const id = args.positionals[0];
-      if (!id) throw new ToolError(EXIT.usage, 'Missing template id. Run `templates list` to find one.');
+      if (!id) throw new ToolError(EXIT.usage, 'Missing template id. Run `list` to find one.');
       const dir = resolve(stringFlag(args, 'dir') ?? process.cwd());
       const manifest = await fetchManifest(context.fetch);
       const template = manifest.templates.find(entry => entry.id === id);
       if (!template) {
-        throw new ToolError(EXIT.usage, `Unknown template "${id}". Use an id from \`templates list\`.`, { data: suggestions(manifest.templates, id) });
+        throw new ToolError(EXIT.usage, `Unknown template "${id}". Use an id from \`list\`.`, { data: suggestions(manifest.templates, id) });
       }
       const staged = boolFlag(args, 'stage') || hasContent(dir);
       const target = staged ? join(dir, STAGE_ROOT, template.id) : dir;
@@ -282,8 +286,8 @@ export const templatesCommands: CommandSpec[] = [
         },
         findings,
         next: staged
-          ? [`Follow playbooks/create.md (existing project): copy only the needed function code, settings, and dependencies from ${target}; keep the project's programming model and infra.`]
-          : [`Follow playbooks/create.md: run \`env check --dir "${dir}"\`, then build and run the app locally.`],
+          ? [`Merge only the function code, settings, and dependencies you need from ${target}.`]
+          : ['Review the template files, then build and run the app locally.'],
       };
     },
   },

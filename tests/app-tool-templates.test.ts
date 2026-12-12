@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { runCli } from '../src/tools/app/cli.js';
-import { EXIT } from '../src/tools/app/output.js';
+import type { ToolContext } from '../src/tools/app/commands/types.js';
+import { EXIT, type Envelope } from '../src/tools/app/output.js';
 import { extractTarGz } from '../src/tools/app/tarball.js';
 import { createTempDir, removeDir } from './helpers/fs.js';
-import { deps, envelope, fakeFetch, on, type Call, type Route } from './helpers/fake-azure.js';
 
 const TEMP_DIRS: string[] = [];
 afterEach(() => {
@@ -86,8 +86,25 @@ const MANIFEST = {
 const CDN = 'cdn.functions.azure.com/public/templates-manifest/manifest.json';
 const RAW = 'raw.githubusercontent.com/Azure/azure-functions-templates';
 
-function tarball(fragment: string, body: Buffer): Route {
-  return call => (call.method === 'GET' && call.url.includes(fragment) ? { status: 200, body } : undefined);
+function route(fragment: string, body: unknown, status = 200) {
+  return { fragment, body, status };
+}
+
+function deps(routes: ReturnType<typeof route>[], calls: string[] = []): ToolContext {
+  return {
+    fetch: async (url, init) => {
+      calls.push(url);
+      const match = init.method === 'GET' && routes.find(({ fragment }) => url.includes(fragment));
+      if (!match) return new Response(null, { status: 404 });
+      const body = Buffer.isBuffer(match.body) ? Uint8Array.from(match.body) : JSON.stringify(match.body);
+      return new Response(body, { status: match.status });
+    },
+    now: () => new Date('2026-01-02T00:00:00Z'),
+  };
+}
+
+function envelope(output: unknown): Envelope {
+  return output as Envelope;
 }
 
 interface ListData {
@@ -115,57 +132,61 @@ describe('tarball', () => {
   });
 });
 
-describe('templates list', () => {
+describe('list', () => {
   it('filters by language alias, hides Hosted Skills templates, and shows runtime versions', async () => {
-    const result = await runCli(['templates', 'list', '--lang', 'python'], deps(fakeFetch([on('GET', CDN, MANIFEST)])));
+    const result = await runCli(['list', '--lang', 'py'], deps([route(CDN, MANIFEST)]));
     const body = envelope(result.output);
     const data = body.data as ListData;
     expect(result.exitCode).toBe(EXIT.ok);
     expect(data.templates.map(template => template.id)).toEqual(['http-trigger-python-azd', 'starter-queue-python', 'timer-trigger-python-azd']);
-    expect(data.runtimeVersions).toMatchObject({ Python: { default: '3.13' } });
+    expect(data.runtimeVersions).toEqual({ Python: MANIFEST.runtimeVersions.Python });
     expect(body.findings.map(finding => finding.code)).toContain('HostedSkillsTemplatesHidden');
   });
 
   it('matches --resource and --search words, and treats node as JavaScript or TypeScript', async () => {
-    const fetch = fakeFetch([on('GET', CDN, MANIFEST)]);
-    const timer = envelope((await runCli(['templates', 'list', '--search', 'schedule'], deps(fetch))).output).data as ListData;
+    const context = deps([route(CDN, MANIFEST)]);
+    const timer = envelope((await runCli(['list', '--search', 'schedule'], context)).output).data as ListData;
     expect(timer.templates.map(template => template.id)).toEqual(['timer-trigger-python-azd']);
-    const node = envelope((await runCli(['templates', 'list', '--lang', 'node', '--resource', 'HTTP'], deps(fetch))).output).data as ListData;
+    const node = envelope((await runCli(['list', '--lang', 'node', '--resource', 'HTTP'], context)).output).data as ListData;
     expect(node.templates.map(template => template.id)).toEqual(['http-trigger-typescript-azd']);
   });
 
   it('falls back to the GitHub copy of the manifest', async () => {
-    const result = await runCli(['templates', 'list'], deps(fakeFetch([on('GET', CDN, 'down', 503), on('GET', RAW, MANIFEST)])));
+    const result = await runCli(['list'], deps([route(CDN, 'down', 503), route(RAW, MANIFEST)]));
     expect((envelope(result.output).data as ListData).manifest.source).toBe('github');
   });
 
   it('fails with exit 6 when no manifest answers', async () => {
-    const result = await runCli(['templates', 'list'], deps(fakeFetch([])));
+    const result = await runCli(['list'], deps([]));
     expect(result.exitCode).toBe(EXIT.precheck);
   });
 });
 
-describe('templates get', () => {
+describe('get', () => {
   const PROJECT = { 'host.json': '{"version":"2.0"}', 'function_app.py': 'import azure.functions', 'infra/main.bicep': "param pythonVersion string = '{{pythonVersion}}'", 'azure.yaml': 'name: demo' };
 
   it('writes a new project into an empty folder from the pinned tag and fills runtime placeholders', async () => {
     const dir = tempDir();
-    const calls: Call[] = [];
-    const fetch = fakeFetch([on('GET', CDN, MANIFEST), tarball('codeload.github.com/Azure-Samples/functions-quickstart-python-http-azd/tar.gz/refs/tags/v1.0.0', tarGz(PROJECT))], calls);
-    const result = await runCli(['templates', 'get', 'http-trigger-python-azd', '--dir', dir], deps(fetch));
+    const calls: string[] = [];
+    const result = await runCli(['get', 'http-trigger-python-azd', '--dir', dir], deps([
+      route(CDN, MANIFEST),
+      route('codeload.github.com/Azure-Samples/functions-quickstart-python-http-azd/tar.gz/refs/tags/v1.0.0', tarGz(PROJECT)),
+    ], calls));
     const data = envelope(result.output).data as GetData;
     expect(result.exitCode).toBe(EXIT.ok);
     expect(data).toMatchObject({ mode: 'new', files: 4, runtimeVersion: '3.13' });
     expect(readFileSync(join(dir, 'infra', 'main.bicep'), 'utf-8')).toContain("'3.13'");
     expect(existsSync(join(dir, '.azure-functions'))).toBe(false);
-    expect(calls.some(call => call.url.includes('api.github.com'))).toBe(false);
+    expect(calls.some(url => url.includes('api.github.com'))).toBe(false);
   });
 
   it('stages into .azure-functions/templates/<id> when the folder already has a project, without touching it', async () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'host.json'), 'existing');
-    const fetch = fakeFetch([on('GET', CDN, MANIFEST), tarball('codeload.github.com/Azure-Samples/many-samples/tar.gz/main', tarGz({ 'starter-queue/host.json': '{}', 'starter-queue/function_app.py': 'q', 'other/x.py': 'no' }))]);
-    const result = await runCli(['templates', 'get', 'starter-queue-python', '--dir', dir, '--runtime-version', '3.12'], deps(fetch));
+    const result = await runCli(['get', 'starter-queue-python', '--dir', dir, '--runtime-version', '3.12'], deps([
+      route(CDN, MANIFEST),
+      route('codeload.github.com/Azure-Samples/many-samples/tar.gz/main', tarGz({ 'starter-queue/host.json': '{}', 'starter-queue/function_app.py': 'q', 'other/x.py': 'no' })),
+    ]));
     const body = envelope(result.output);
     const data = body.data as GetData;
     const staged = join(dir, '.azure-functions', 'templates', 'starter-queue-python');
@@ -174,27 +195,28 @@ describe('templates get', () => {
     expect(readFileSync(join(dir, 'host.json'), 'utf-8')).toBe('existing');
     expect(JSON.parse(readFileSync(join(staged, '.template.json'), 'utf-8'))).toMatchObject({ id: 'starter-queue-python', gitRef: 'main' });
     expect(existsSync(join(staged, 'x.py'))).toBe(false);
-    expect(body.next.join(' ')).toContain('create.md');
+    expect(body.next.join(' ')).toContain(staged);
   });
 
   it('refuses to overwrite an earlier staged copy', async () => {
     const dir = tempDir();
     writeFileSync(join(dir, 'host.json'), 'existing');
     mkdirSync(join(dir, '.azure-functions', 'templates', 'http-trigger-python-azd'), { recursive: true });
-    const result = await runCli(['templates', 'get', 'http-trigger-python-azd', '--dir', dir], deps(fakeFetch([on('GET', CDN, MANIFEST)])));
+    const result = await runCli(['get', 'http-trigger-python-azd', '--dir', dir], deps([route(CDN, MANIFEST)]));
     expect(result.exitCode).toBe(EXIT.precheck);
   });
 
   it('lists files without writing on --dry-run', async () => {
     const dir = tempDir();
-    const fetch = fakeFetch([on('GET', CDN, MANIFEST), tarball('codeload.github.com', tarGz(PROJECT))]);
-    const result = await runCli(['templates', 'get', 'http-trigger-python-azd', '--dir', dir, '--dry-run'], deps(fetch));
+    const result = await runCli(['get', 'http-trigger-python-azd', '--dir', dir, '--dry-run'], deps([
+      route(CDN, MANIFEST), route('codeload.github.com', tarGz(PROJECT)),
+    ]));
     expect(result.exitCode).toBe(EXIT.ok);
     expect(existsSync(join(dir, 'host.json'))).toBe(false);
   });
 
   it('suggests close IDs for an unknown template and never guesses', async () => {
-    const result = await runCli(['templates', 'get', 'http-python', '--dir', tempDir()], deps(fakeFetch([on('GET', CDN, MANIFEST)])));
+    const result = await runCli(['get', 'http-python', '--dir', tempDir()], deps([route(CDN, MANIFEST)]));
     const body = envelope(result.output);
     expect(result.exitCode).toBe(EXIT.usage);
     expect(body.data).toContain('http-trigger-python-azd');

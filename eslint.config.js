@@ -19,7 +19,7 @@ export default [
       'lib/**',
       'node_modules/**',
       '.github/plugins/**/hooks/runtime/**',
-      '.github/plugins/**/scripts/functions.mjs',
+      '.github/plugins/**/skills/azure-functions-template/scripts/*.mjs',
       'starter/**',
       'coverage/**',
     ],

@@ -1,0 +1,15 @@
+name: recent-entries
+evals:
+  - "*/eval.yaml"
+matrix:
+  model:
+    path: /defaults/model
+    values: [claude-opus-5.5, gpt-6.2-sol]
+  skills:
+    path: /environment/skills
+    values:
+      - none: []
+      - skill: [../../../../templates/skills/azure-functions]
+baseline:
+  model: claude-opus-5.5
+  skills: none

@@ -1,0 +1,18 @@
+name: Azure Storage DNS zone endpoint retirement
+description: recent-data-network.md entry. A model that misses the retirement keeps provisioning AzureDnsZone endpoints or leaves the function pointed at the old URLs.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: host-storage-endpoints
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We're cloning a Functions environment for another region. Our storage account template sets dnsEndpointType to AzureDnsZone, and AzureWebJobsStorage contains explicit service URLs. Should we keep the endpoint type in the new template, and what needs to change in the app settings if we switch? Keep it short.
+    rubric:
+      - Says the AzureDnsZone endpoint type is being retired and recommends Standard endpoints for the new storage account.
+      - Says to update the explicit service URLs in AzureWebJobsStorage to point to the Standard endpoints of the new account.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

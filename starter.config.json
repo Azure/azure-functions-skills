@@ -13,6 +13,8 @@
       "handoff": "azure-functions",
       "skills": [
         "azure-functions",
+        "azure-functions-advisor",
+        "azure-functions-template",
         "azure-functions-help",
         "azure-functions-feedback"
       ],

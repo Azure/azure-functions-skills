@@ -140,8 +140,8 @@ export interface AppTool {
 }
 
 /** The skill that carries the app tool, so plugin and skill-only installs both receive it. */
-export const APP_TOOL_SKILL_ID = 'azure-functions';
-export const APP_TOOL_FILE = join('scripts', 'functions.mjs');
+export const APP_TOOL_SKILL_ID = 'azure-functions-template';
+export const APP_TOOL_FILE = join('scripts', 'templates.mjs');
 
 /** Published packages ship the built tool, not its source or the bundler. */
 export function loadAppTool(pluginDir: string): AppTool {

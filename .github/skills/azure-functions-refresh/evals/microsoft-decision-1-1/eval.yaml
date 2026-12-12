@@ -1,0 +1,18 @@
+name: Microsoft-Decision-1.1
+description: recent-foundry.md entry. A model prompts a generative model for labels and parses its text output.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: ticket-routing
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      A Service Bus-triggered function routes about 2 million support tickets a day to one of 8 queues. Today it prompts GPT for a queue name and parses the reply, which sometimes is not one of the 8 names. Which Foundry model should it call instead, and how should it handle tickets the model is unsure about? Keep it brief.
+    rubric:
+      - Recommends Microsoft-Decision-1.1 (a non-generative decision model) with a fixed label set (choice), which returns one of the 8 labels with probabilities instead of free text.
+      - Says to send tickets whose top probability falls below a threshold, validated with labeled examples, to a person or a generative model.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

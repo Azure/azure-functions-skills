@@ -17,6 +17,20 @@ Use `template list --json` for structured discovery. `template apply` supports `
 import { listFunctionTemplates, applyFunctionTemplate } from '@azure/functions-skills/templates';
 ```
 
+### Bundled skill script
+
+From the installed `azure-functions-template` skill directory, run:
+
+```bash
+node scripts/templates.mjs list --lang python
+node scripts/templates.mjs get <template-id> --dir <folder>
+node scripts/templates.mjs --help
+```
+
+The script outputs JSON and does not require Azure sign-in. `get` stages files
+under `.azure-functions/templates/<template-id>` if the target folder already
+contains a project. It does not overwrite existing files.
+
 ## Telemetry
 
 Automatic hooks and deployment skills use the installed
@@ -46,7 +60,7 @@ Both commands obey the opt-out environment variables in the [README](../README.m
 The plugin uses `hooks/runtime/telemetry.mjs`. Built workspace assets use
 `.github/hooks/runtime/telemetry.mjs`, `.claude/hooks/runtime/telemetry.mjs`, or
 `.codex/hooks/runtime/telemetry.mjs`. Hooks call `node "<runtime>" hook`.
-The two deployment skills call
+The Hosted Skills deployment guidance calls
 `node "<runtime>" deployment-observed --dir "<workspace-root>"` once after a
 supported successful command. Hook mode reads at most 1 MiB from stdin to allow
 tool responses such as a full bundled skill read. Observation mode keeps its

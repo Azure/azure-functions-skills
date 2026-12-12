@@ -1,0 +1,18 @@
+name: Blob Storage session-based authentication
+description: recent-data-network.md entry. A model that misses the session limits reuses credentials past expiry or uses them for operations other than Get Blob.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: repeated-container-reads
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function uses managed identity to list blobs and download them from one container. The batch usually takes eight minutes. I heard Blob Storage has session credentials for repeated downloads. Can I create one session up front and use it for the listing and all the downloads? Just explain the auth flow, no code.
+    rubric:
+      - Says to use Microsoft Entra authentication to create a container session, use its credentials for Get Blob, and use an Entra access token for List Blobs.
+      - Says the session expires after five minutes and cannot be refreshed, so the function must create a new session or switch to normal Entra-authenticated reads to finish an eight-minute batch.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

@@ -58,6 +58,7 @@ const OBSERVED_EVENT_PROPERTIES = new Set([
 ]);
 export const BUNDLED_SKILL_NAMES = new Set([
   'azure-functions',
+  'azure-functions-advisor',
   'azure-functions-connector-create',
   'azure-functions-connector-mcp',
   'azure-functions-connector-validate',
@@ -65,6 +66,7 @@ export const BUNDLED_SKILL_NAMES = new Set([
   'azure-functions-help',
   'azure-functions-hosted-skills',
   'azure-functions-hosted-skills-migrate',
+  'azure-functions-template',
 ]);
 
 export type TelemetryEventType =

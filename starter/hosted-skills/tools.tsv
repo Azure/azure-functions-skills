@@ -10,9 +10,9 @@ azurite	azurite	linux	Azurite emulates Azure Storage for local runs.	https://lea
 azd	azd	windows	Azure Developer CLI provisions and deploys the app.	https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd	winget install --exact --id Microsoft.Azd
 azd	azd	macos	Azure Developer CLI provisions and deploys the app.	https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd	brew install azure/azd/azd
 azd	azd	linux	Azure Developer CLI provisions and deploys the app.	https://learn.microsoft.com/azure/developer/azure-developer-cli/install-azd	-
-az	az	windows	Azure CLI sign-in supplies the token the azure-functions tool uses for Azure REST calls.	https://learn.microsoft.com/cli/azure/install-azure-cli	winget install --exact --id Microsoft.AzureCLI
-az	az	macos	Azure CLI sign-in supplies the token the azure-functions tool uses for Azure REST calls.	https://learn.microsoft.com/cli/azure/install-azure-cli	brew update && brew install azure-cli
-az	az	linux	Azure CLI sign-in supplies the token the azure-functions tool uses for Azure REST calls.	https://learn.microsoft.com/cli/azure/install-azure-cli	-
-node	node	windows	Runs the azure-functions tool (functions.mjs) and the telemetry hooks.	https://nodejs.org/en/download	winget install --exact --id OpenJS.NodeJS.LTS
-node	node	macos	Runs the azure-functions tool (functions.mjs) and the telemetry hooks.	https://nodejs.org/en/download	brew install node@24
-node	node	linux	Runs the azure-functions tool (functions.mjs) and the telemetry hooks.	https://nodejs.org/en/download	-
+az	az	windows	Azure CLI signs in and calls Azure for Function App work.	https://learn.microsoft.com/cli/azure/install-azure-cli	winget install --exact --id Microsoft.AzureCLI
+az	az	macos	Azure CLI signs in and calls Azure for Function App work.	https://learn.microsoft.com/cli/azure/install-azure-cli	brew update && brew install azure-cli
+az	az	linux	Azure CLI signs in and calls Azure for Function App work.	https://learn.microsoft.com/cli/azure/install-azure-cli	-
+node	node	windows	Runs the azure-functions-template script (templates.mjs) and the telemetry hooks.	https://nodejs.org/en/download	winget install --exact --id OpenJS.NodeJS.LTS
+node	node	macos	Runs the azure-functions-template script (templates.mjs) and the telemetry hooks.	https://nodejs.org/en/download	brew install node@24
+node	node	linux	Runs the azure-functions-template script (templates.mjs) and the telemetry hooks.	https://nodejs.org/en/download	-

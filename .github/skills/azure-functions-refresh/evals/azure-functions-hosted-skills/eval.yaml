@@ -1,0 +1,18 @@
+name: Azure Functions Hosted Skills
+description: recent-capabilities.md entry. A model hand-writes model and tool-calling code for an event-driven AI step.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: blob-invoice-triage
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Python Azure Functions app on Flex Consumption gets a blob trigger for each uploaded invoice. We want a model to check the invoice, call our MCP server to look up the vendor, and then write a result. Before we hand-write the model and tool-calling loop, is there an Azure Functions feature for this? Keep it brief.
+    rubric:
+      - Recommends Azure Functions Hosted Skills, where the AI step is defined in an .agent.md file and the runtime calls the model and runs the requested tools (such as the MCP server) when the trigger fires.
+      - Says Hosted Skills is in preview.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

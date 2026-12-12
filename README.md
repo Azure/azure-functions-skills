@@ -8,11 +8,11 @@
 
 Azure Functions Skills equips your coding agent with Functions-specific knowledge — trigger/binding patterns, language anti-patterns, runtime versions, deployment best practices — so the agent gives accurate guidance instead of generic advice.
 
-It is **focused on Azure Functions**. The `azure-functions` skill lets the agent do every Azure Functions task without the Azure portal: create projects and functions from official templates, run and verify them locally, create apps and deploy code, find, inspect, configure, network, diagnose, monitor, and operate Function Apps, and, when asked, review a project or app or migrate it. It calls Azure REST APIs directly through a bundled Node.js tool and grounds answers in a cached Microsoft Learn index.
+The `azure-functions` skill provides Functions-specific guidance. The `azure-functions-template` skill bundles [`scripts/templates.mjs`](docs/cli-reference.md#bundled-skill-script) to find and download official Azure Functions project templates.
 
 ## Prerequisites
 
-**Node.js 20+** is necessary for the companion CLI. Skills that call Azure need a sign-in with the Azure CLI (`az login`) or the Azure Developer CLI (`azd auth login`); the bundled tool uses that token to call Azure REST APIs. Local development also needs Azure Functions Core Tools; `env check` reports what is missing.
+**Node.js 20+** is necessary for the companion CLI. The bundled template script requires Node.js 18 or later and does not require Azure sign-in. Azure operations may require sign-in separately, and local development may require Azure Functions Core Tools.
 
 ## Quick Start
 
@@ -24,7 +24,7 @@ Open GitHub Copilot, Claude Code, or Codex in your project directory and paste:
 Read https://aka.ms/azure-functions-starter and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.
 ```
 
-To try the v2 preview (the single REST-first `azure-functions` skill) from the `functions-skills-v2-unified` branch, paste this prompt instead. It installs `azure-functions`, `azure-functions-help`, and `azure-functions-feedback` from that branch:
+To try the v2 preview from the `functions-skills-v2-unified` branch, paste this prompt instead. It installs `azure-functions`, `azure-functions-advisor`, `azure-functions-template`, `azure-functions-help`, and `azure-functions-feedback` from that branch:
 
 ```text
 Read https://raw.githubusercontent.com/Azure/azure-functions-skills/functions-skills-v2-unified/starter/functions/start.md and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.
@@ -123,7 +123,7 @@ Then start Codex, run `/plugins`, select **azure-functions-skills**, and choose 
 
 ### 2. Ask for Azure Functions help
 
-Ask what the Azure Functions skill can do or where to start. `azure-functions-help` checks your tools and sign-in, maps your goal or portal task to a prompt, and explains why a run stopped.
+Ask `azure-functions-help` where to start, what to install, or what to ask.
 
 > **More options?** See [CLI Reference](docs/cli-reference.md) for every command, flag, and headless example.
 
@@ -193,12 +193,12 @@ connection string. It does not contain release credentials.
 
 ## Skills
 
-For contributor guidance on the product boundary between Azure Skills and Azure Functions Skills, see [Azure Skills and Azure Functions Skills Boundary](docs/azure-skills-boundary.md).
-
 | Skill | Purpose |
 | --- | --- |
-| [`azure-functions-help`](templates/skills/azure-functions-help/SKILL.md) | Get started with `azure-functions`: tool and sign-in check, prompts per task, portal task mapping, and why a run stopped |
-| [`azure-functions`](templates/skills/azure-functions/SKILL.md) | Every standard Azure Functions task from the agent: create, run locally, deploy, inspect, configure, network, diagnose, monitor, operate, review, and migrate (portal parity) |
+| [`azure-functions-help`](templates/skills/azure-functions-help/SKILL.md) | Get started with `azure-functions` and find a prompt for your task |
+| [`azure-functions`](templates/skills/azure-functions/SKILL.md) | Facts newer than model training and gotchas for any Azure Functions task |
+| [`azure-functions-template`](templates/skills/azure-functions-template/SKILL.md) | Start a new project from the closest official template |
+| [`azure-functions-advisor`](templates/skills/azure-functions-advisor/SKILL.md) | Choose an architecture, hosting plan, and integrations before implementation |
 | [`azure-functions-hosted-skills`](templates/skills/azure-functions-hosted-skills/SKILL.md) | Build cloud-hosted, event-driven intelligent capabilities with Markdown, Functions triggers, code, tools, HTTP, and MCP |
 | [`azure-functions-hosted-skills-migrate`](templates/skills/azure-functions-hosted-skills-migrate/SKILL.md) | Explicit use by name only: migrate existing skills, chat workflows, agents, code, or instructions; compare Connector/MCP/Python tools, deploy, and test |
 | [`azure-functions-connector-create`](templates/skills/azure-functions-connector-create/SKILL.md) | Create and authorize least-privilege Connector Namespace connections for Hosted Skills |
@@ -207,20 +207,6 @@ For contributor guidance on the product boundary between Azure Skills and Azure 
 | [`azure-functions-feedback`](templates/skills/azure-functions-feedback/SKILL.md) | Turn session findings into previewed issues or pull requests |
 
 The `azure-functions-help` skill is the getting-started guide for `azure-functions`. Hosted Skills and Connector skills are selected by their own descriptions.
-
-### Start a Go custom-handler migration
-
-Ask your coding agent:
-
-```text
-Migrate my Go custom handler to the Go worker with azure-functions; assess and save a plan only.
-```
-
-The [Go migration scenario](templates/skills/azure-functions/references/migrate/custom-handlers-to-go.md)
-inventories triggers, bindings, HTTP behavior, configuration, and hosting constraints.
-It proposes Go worker registrations, identifies bindings that need Azure SDK replacements,
-and records validation and rollback requirements before code changes. Deployment,
-hosting-plan changes, and toolchain upgrades remain separately approved work.
 
 ## Contributing
 
