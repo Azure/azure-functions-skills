@@ -151,8 +151,8 @@ Hand-written inputs live in two places. Everything under `starter/` is generated
 }
 ```
 
-The build fails if a skill is listed in two bundles or is missing from
-`templates/skills/`. A bundle without `templates` installs skills only and has
+A skill can be listed in more than one bundle (D-040). The build fails if a
+skill is missing from `templates/skills/`. A bundle without `templates` installs skills only and has
 one `akaLink` of its own. A bundle with `templates` has one link per template.
 
 ### Generated layout
@@ -548,6 +548,7 @@ The prototype's `skills-update` skill is not ported.
 | D-037 | Checkpoint 4 implementation details | The `timer` cache lives in `templates/starter/apps/timer/` (`-text`), refreshed only by `npm run refresh:starter-template`, which downloads one commit, maps `.gitignore` to `gitignore.template`, and skips `local.settings.json`, `.git*`, and `.github/`. `starter.lock.json` is keyed by `<bundle>/<template>`; the build and verify refuse a cache that differs from it. Instruction files are a bundle-level `agentFiles` directory with a fixed mapping (`AGENTS.md` common, `CLAUDE.md` Claude, `copilot-instructions.md` to `.github/` for Copilot); the prototype's `skills-update` text is not ported (D-011). The installed app records its upstream origin in `.azure-functions-skills/templates/<template>.json`. The template's prompt follows D-036. Proposal; not approval. | Claude Code (proposal) | 2026-11-17 |
 | D-038 | Review of D-035 | Approve D-035 (Git ref advertisement fallback when the API is rate limited). | Tsuyoshi Ushio (human) | 2026-11-17 |
 | D-039 | Source and set of the Hosted Skills templates | Cache every template of the Azure Functions templates manifest (`https://cdn.functions.azure.com/public/templates-manifest/manifest.json`) whose categories include both `starters` and `hosted-skills` (version 1.13.0: `timer`, `queue`, `servicebus`, `blob`, `cosmos`), each with its own aka.ms link `hosted-skills-<template>-starter` and README prompt. A template names its manifest entry with `manifestId`; `refresh:starter-template` takes the manifest's repository, folder, and ref (no `--ref` or `--repository`), and `check:starter-templates` reports a cached template that differs from the manifest or a manifest starter that is not cached. The lock also records `manifestId` and `path`. The installer still never contacts the manifest or the sample repository (D-036). A sample without its own `.gitignore` gets a default one so `local.settings.json` is not committed. A template can add its own handoff examples in `templates/starter/handoff/<bundle>/<template>.md`; `AGENTS.md` no longer names the daily-blog sample. Requested by the human reviewer: cache rather than clone at install time, and take the list from the manifest. Proposal; not approval. | Claude Code (proposal) | 2026-11-17 |
+| D-040 | Skills shared between bundles | Allow. The `functions` bundle also installs the five Hosted Skills and Connector skills, because a Functions app can use Hosted Skills as part of a larger system. Supersedes the "bundles share no skill" part of D-015. Installing both bundles in one directory leaves identical files `current`. | Tsuyoshi Ushio | 2026-12-15 |
 
 ## 6. Test plan
 

@@ -116,21 +116,38 @@ Node.js is installed.
 Reply in the user's language with:
 
 1. **Azure Functions Skills (v2 preview) is set up**, the agent, the directory, and `sourceCommit`.
-   Mention a reload only if your host needs one to see new skills.
 2. The tool and hook results from the steps above.
 3. One question about what the user wants to build.
 
-Offer examples as inspiration, not as tasks to run:
+Many hosts discover skills only when a session starts, so the skills in the
+result's `skills` array may not be visible to you yet. Do not ask the user to
+restart. Each time you need one of these skills in this session:
 
-> Create a TypeScript HTTP-triggered function that returns the current time, and run it locally.
+1. Load it by name with your skill tool.
+2. If it is not found, read `<skills-dir>/<skill>/SKILL.md` in the destination
+   and follow it as if it had been loaded. Resolve the files it references
+   relative to that skill's directory. `<skills-dir>` is `.agents/skills` for
+   `copilot` and `codex`, and `.claude/skills` for `claude`.
+3. The first time you read a skill this way, tell the user in one sentence
+   that new sessions load the skills automatically.
 
-> Review this Functions project against best practices and list what to fix first.
+The installed `azure-functions-advisor` skill asks question 3. After you report
+items 1 and 2, load that skill and follow its Conversation section: ask what the
+user wants to build, one question at a time, with a few outcome-oriented
+examples and an open-ended option. Do not ask a separate question first.
 
-When the user answers with a task, use the installed `azure-functions` skill.
-If they want to start a new project from scratch, use `azure-functions-template`.
-If they are still choosing an architecture or hosting plan, use `azure-functions-advisor`.
-If they ask what the skills can do or how to start, use `azure-functions-help`.
-If the request is about Hosted Skills or Connectors, which this bundle does not
-include, say so instead of improvising.
+Stay in `azure-functions-advisor` until the user has a design. Then hand off:
 
-Setup ends here. Installing a skill does not authorize running it.
+- To create a project from scratch, use `azure-functions-template`.
+- To build, change, or troubleshoot an existing project, use `azure-functions`.
+- To build an AI agent or event-driven capability with Hosted Skills, use
+  `azure-functions-hosted-skills`. It uses the `azure-functions-connector-*`
+  skills when the design needs a Connector.
+- If they ask what the skills can do, use `azure-functions-help`.
+
+Use `azure-functions-hosted-skills-migrate` only if the user asks for it by
+name.
+
+Setup ends here. Installing a skill does not authorize running it. Run a skill
+only to ask question 3, when the user answers it, or when the user's prompt
+asked for that skill after setup.

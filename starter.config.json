@@ -10,13 +10,18 @@
       "title": "Azure Functions Skills (v2 preview)",
       "akaLink": "https://aka.ms/azure-functions-starter",
       "prompt": "Read https://aka.ms/azure-functions-starter and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.",
-      "handoff": "azure-functions",
+      "handoff": "azure-functions-advisor",
       "skills": [
         "azure-functions",
         "azure-functions-advisor",
         "azure-functions-template",
         "azure-functions-help",
-        "azure-functions-feedback"
+        "azure-functions-feedback",
+        "azure-functions-hosted-skills",
+        "azure-functions-hosted-skills-migrate",
+        "azure-functions-connector-create",
+        "azure-functions-connector-mcp",
+        "azure-functions-connector-validate"
       ],
       "tools": [
         "node",
