@@ -1,0 +1,18 @@
+name: Azure Cosmos DB MCP Toolkit
+description: recent-data-network.md entry. A model that does not know the toolkit writes custom Functions MCP tools for built-in Cosmos DB operations.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: foundry-cosmos-tools
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our HTTP-triggered Azure Function calls a Microsoft Foundry agent. The agent needs to read documents, discover schemas, and run hybrid search against Azure Cosmos DB for NoSQL. Do I need to write those MCP tools in the function, or is there something I can connect the agent to? Give me a short recommendation and say what runs where.
+    rubric:
+      - Recommends the Azure Cosmos DB MCP Toolkit as a ready-made MCP server for those NoSQL operations instead of requiring custom Functions MCP tools.
+      - Explains that the Foundry agent connects to the standalone MCP server, which the quickstart hosts on Azure Container Apps, rather than installing it as a Functions binding.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

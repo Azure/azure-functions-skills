@@ -1,0 +1,18 @@
+name: Flex Consumption rolling updates
+description: recent-capabilities.md entry. A model that assumes Flex only recreates instances misses RollingUpdate or promises no downtime on a single instance.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: single-instance-release-continuity
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Deployments to our Flex Consumption function app interrupt requests. The app usually has one running instance. Is there a setting to drain instances instead of restarting them all at once, and can I promise no gap during the release? Give me the setting and the caveat.
+    rubric:
+      - Sets functionAppConfig.siteUpdateStrategy.type to RollingUpdate and explains that it drains and replaces instances in batches rather than using the default Recreate strategy.
+      - Says a single-instance app can still have a brief gap and does not guarantee uninterrupted service for it.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

@@ -113,13 +113,34 @@ Node.js is installed.
 
 ## 5. Report and hand off
 
-Reply in the user's language with:
+Pick the reply language in this order:
+
+1. The language set in the user's instructions or memory.
+2. The language of the user's prompt.
+
+Use that language for the rest of this session, including in the skills you
+run. Reply in it with:
 
 1. **{{TITLE}} is set up**, the agent, the directory, and `sourceCommit`.
-   Mention a reload only if your host needs one to see new skills.
+   Then one sentence, in that language, that you will continue in it and that
+   the user can name another language.
 2. The tool and hook results from the steps above.
 3. One question about what the user wants to build.
 
+Many hosts discover skills only when a session starts, so the skills in the
+result's `skills` array may not be visible to you yet. Do not ask the user to
+restart. Each time you need one of these skills in this session:
+
+1. Load it by name with your skill tool.
+2. If it is not found, read `<skills-dir>/<skill>/SKILL.md` in the destination
+   and follow it as if it had been loaded. Resolve the files it references
+   relative to that skill's directory. `<skills-dir>` is `.agents/skills` for
+   `copilot` and `codex`, and `.claude/skills` for `claude`.
+3. The first time you read a skill this way, tell the user in one sentence
+   that new sessions load the skills automatically.
+
 {{HANDOFF}}
 
-Setup ends here. Installing a skill does not authorize running it.
+Setup ends here. Installing a skill does not authorize running it. Run a skill
+only to ask question 3, when the user answers it, or when the user's prompt
+asked for that skill after setup.

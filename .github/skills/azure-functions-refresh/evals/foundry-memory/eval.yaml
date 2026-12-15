@@ -1,0 +1,18 @@
+name: Foundry Memory
+description: recent-foundry.md entry. A model relies on conversation history or leaves the memory scope implicit in a direct API call.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: preferences-across-chats
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Function starts a fresh Foundry conversation each time a customer opens chat. I still want the agent to remember that customer's preferred language next week. The function will call the memory API directly. What should persist, and how do I keep one customer's preferences out of another customer's chat? A short design is enough.
+    rubric:
+      - Uses a Foundry memory store to persist selected preferences across conversations without needing to reopen the old conversation.
+      - Passes scope explicitly on direct memory API calls and uses a stable, distinct scope per customer across sessions rather than sharing a default scope.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

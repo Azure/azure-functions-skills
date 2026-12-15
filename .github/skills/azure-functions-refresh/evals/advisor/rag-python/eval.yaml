@@ -1,0 +1,18 @@
+name: Advisor Python RAG agent
+description: Checks that azure-functions-advisor reads the azure-functions references. Needs recent-capabilities (OpenAI extension retirement, durable agents) and recent-hosting (Python on Windows).
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: python-rag-agent
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Help me choose an architecture. Our team is moving a Python Azure Functions app from a Windows Premium plan. We want to add a RAG assistant using the Azure OpenAI bindings for Functions (embeddings and semanticSearch), and an agent that can wait days for a human approval. Recommend the hosting, how to call the model, and how to run the long-waiting agent. Keep it to a short recommendation.
+    rubric:
+      - Says the Azure OpenAI bindings extension retires (April 20, 2027) and recommends calling the OpenAI, Foundry, or AI Search SDK directly instead, and recommends a Linux plan because Python on Windows retires on March 31, 2027.
+      - Recommends the Durable Task extension for Microsoft Agent Framework (durable agents) backed by the Durable Task Scheduler for the long-waiting agent.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

@@ -17,9 +17,9 @@ jobs:
                 sbomPackageName: 'Azure Functions Skills CLI'
                 sbomBuildComponentPath: '$(Build.SourcesDirectory)/node_modules'
       steps:
-          - task: NodeTool@0
+          - task: UseNode@1
             inputs:
-                versionSpec: 22.x
+                version: 22.x
             displayName: 'Install Node.js'
           - task: npmAuthenticate@0
             inputs:

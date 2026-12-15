@@ -1,0 +1,18 @@
+name: Azure Container Apps Express
+description: recent-hosting.md entry. A model that treats Express as ordinary Container Apps puts a trigger-driven Function on Express.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: api-and-queue-worker
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We have two images to host on Azure. One is a plain HTTP API that should cost as little as possible when idle. The other is an Azure Function that needs to scale on Service Bus queue depth. Can we put both on Container Apps Express and skip creating a separate environment for each? Give me a short recommendation for each image.
+    rubric:
+      - Recommends Express for the plain HTTP API and says it can scale to zero without a separate environment provisioning step.
+      - Recommends native Functions on Container Apps for the queue-triggered worker and does not claim that Express supports custom KEDA scalers or Functions trigger-driven scaling.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

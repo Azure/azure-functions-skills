@@ -1,0 +1,18 @@
+name: Durable Task Scheduler
+description: recent-capabilities.md entry. A model that chooses the scheduler by billing alone misses the Consumption throughput cap.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: durable-backend-under-sustained-load
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      I'm picking a managed backend for a new Durable Functions app. We expect about 900 scheduler actions per second during a sustained processing window and need a private endpoint. Can we use the pay-per-use Durable Task Scheduler SKU, or should we choose Dedicated? Give me the short tradeoff.
+    rubric:
+      - Recommends the capacity-based Dedicated SKU because the pay-per-use Consumption SKU is capped at about 500 actions per second.
+      - Says both Durable Task Scheduler SKUs support private endpoints, so the private endpoint requirement alone does not force Dedicated.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

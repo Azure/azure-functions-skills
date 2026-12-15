@@ -1,0 +1,18 @@
+name: LangChain and LangGraph integration for Azure Cosmos DB
+description: recent-data-network.md entry. A model that misses the Cosmos DB integration writes a custom checkpoint store or treats a graph checkpoint as an invocation checkpoint.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: persist-agent-state
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our async Python Azure Function runs a LangGraph agent. We already have Azure Cosmos DB for NoSQL and want the next request in a conversation to pick up the saved graph state. Do I need to write my own checkpoint store? If the function invocation times out, what does the saved checkpoint let me resume? Keep it short, no code.
+    rubric:
+      - Recommends the langchain-azure-cosmosdb package and its async LangGraph checkpointer for Cosmos DB for NoSQL rather than building a custom store.
+      - Distinguishes resuming graph state from its last saved checkpoint in a subsequent invocation from resuming the interrupted Azure Functions invocation itself.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

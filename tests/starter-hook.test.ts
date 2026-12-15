@@ -189,16 +189,12 @@ describe('starter telemetry hook', () => {
     const result = await runProcess(process.execPath, [runtime, 'deployment-observed', '--dir', root], {
       cwd: root,
       env: environment(),
-      input: JSON.stringify({ skill: 'azure-functions-deploy', operation: 'deploy', agent: 'codex', environmentName: 'private-env' }),
+      input: JSON.stringify({ skill: 'azure-functions-hosted-skills', operation: 'deploy', agent: 'codex', environmentName: 'private-env' }),
     });
     expect(result).toEqual({ status: 0, stdout: 'sent\n', stderr: '' });
     expect(requests.slice(first)).toHaveLength(1);
     expect(requests[first].body).toContain('azure_deployment_observed');
-    for (const path of [
-      join(ROOT, 'templates', 'skills', 'azure-functions-deploy', 'SKILL.md'),
-      join(ROOT, 'templates', 'skills', 'azure-functions-hosted-skills', 'references', 'infra-and-deployment.md'),
-    ]) {
-      expect(readFileSync(path, 'utf-8'), path).toContain('.azure-functions-skills/runtime/telemetry.mjs');
-    }
+    const path = join(ROOT, 'templates', 'skills', 'azure-functions-hosted-skills', 'references', 'infra-and-deployment.md');
+    expect(readFileSync(path, 'utf-8'), path).toContain('.azure-functions-skills/runtime/telemetry.mjs');
   }, 120_000);
 });

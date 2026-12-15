@@ -15,10 +15,10 @@ steps:
           Write-Host "##vso[task.setvariable variable=npmPackagePath]$($packages[0].FullName)"
       displayName: 'Validate npm package artifact'
 
-    - task: NodeTool@0
+    - task: UseNode@1
       displayName: 'Install Node.js'
       inputs:
-          versionSpec: 22.x
+          version: 22.x
 
     - script: npm publish "$(npmPackagePath)" --tag "${{ parameters.NpmPublishTag }}" --registry "https://registry.npmjs.org" --dry-run --ignore-scripts
       displayName: 'Validate npm publish (dry run)'

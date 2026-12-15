@@ -1,0 +1,18 @@
+name: Foundry toolboxes
+description: recent-foundry.md entry. A model assumes a toolbox converts ordinary HTTP functions to MCP tools or configures each agent separately.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: shared-order-tools
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We have a plain HTTP-triggered Azure Function for order lookup. Three Foundry agents need the same tool and connection settings. Can I paste the function URL into one toolbox and attach it to all three agents? Tell me what to set up, without code.
+    rubric:
+      - Recommends one reusable Foundry toolbox for the agents and describes the toolbox as exposing shared tools through a versioned MCP endpoint.
+      - Says a plain HTTP-triggered function does not become an MCP server through the toolbox, and calls for a remote Functions MCP endpoint with compatible authentication.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

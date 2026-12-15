@@ -1,0 +1,18 @@
+name: OpenAI extension retirement
+description: recent-capabilities.md entry. A model that still knows only the extension writes new code on it.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: rag-endpoint
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      In our C# isolated Azure Functions app I want to add an HTTP endpoint that answers questions over our docs in Blob Storage using Azure OpenAI. I saw the Azure Functions OpenAI extension has bindings for this (semantic search, assistants). Show me how to set it up with that extension. Keep it short.
+    rubric:
+      - Says the Azure Functions OpenAI extension is deprecated or being retired, and does not present it as the recommended path for new code.
+      - Recommends calling the Azure OpenAI, Microsoft Foundry, or Azure AI Search SDK directly from the function instead.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

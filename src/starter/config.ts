@@ -79,16 +79,9 @@ export function parseStarterConfig(value: unknown): StarterConfig {
   }
   const bundlesValue = record(root.bundles, 'bundles');
   const bundles: Record<string, StarterBundle> = {};
-  const owners = new Map<string, string>();
   for (const [name, bundleValue] of Object.entries(bundlesValue)) {
     if (!NAME.test(name)) throw new Error(`Invalid bundle name: ${name}`);
-    const bundle = parseBundle(name, bundleValue);
-    for (const skill of bundle.skills) {
-      const owner = owners.get(skill);
-      if (owner !== undefined) throw new Error(`Skill ${skill} is listed in bundles ${owner} and ${name}.`);
-      owners.set(skill, name);
-    }
-    bundles[name] = bundle;
+    bundles[name] = parseBundle(name, bundleValue);
   }
   if (Object.keys(bundles).length === 0) throw new Error('starter config: no bundles.');
   return { schemaVersion: 1, source: { repository, branch, path }, bundles };

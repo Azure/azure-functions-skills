@@ -1,0 +1,18 @@
+name: RabbitMQ extension 2
+description: recent-capabilities.md entry. A model that follows older RabbitMQ examples keeps removed binding properties or recommends an unsupported Consumption plan.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: rabbitmq-binding-on-flex
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We're upgrading our Azure Functions RabbitMQ trigger to extension 2. It currently uses hostName, port, userNameSetting, and passwordSetting for a broker that requires TLS. Can we keep those fields and move the app to Flex Consumption? If not, tell me the binding setting and hosting plans to use. No code needed.
+    rubric:
+      - Replaces the removed fields with connectionStringSetting, which names an app setting containing the full amqps:// URI for the TLS broker.
+      - Rules out Flex Consumption for RabbitMQ bindings and names Elastic Premium or Dedicated as supported.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

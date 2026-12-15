@@ -122,11 +122,17 @@ describe('starter build', () => {
     ]);
   });
 
+  it('installs a skill listed in two bundles from each bundle', () => {
+    const base = JSON.parse(JSON.stringify(testConfig())) as { bundles: Record<string, { skills: string[] }> };
+    base.bundles.extras.skills.push('azure-functions-help');
+    const files = buildFixture({ config: parseStarterConfig({ schemaVersion: 1, source: testConfig().source, bundles: base.bundles }) });
+    for (const bundle of ['functions', 'extras']) {
+      expect(text(files, `${bundle}/files.tsv`)).toContain('.agents/skills/azure-functions-help/SKILL.md');
+    }
+  });
+
   it('rejects invalid configurations', () => {
     const base = JSON.parse(JSON.stringify(testConfig())) as { bundles: Record<string, { skills: string[]; handoff: string; akaLink: string }> };
-    const shared = structuredClone(base);
-    shared.bundles.extras.skills.push('azure-functions-help');
-    expect(() => parseStarterConfig({ schemaVersion: 1, source: testConfig().source, bundles: shared.bundles })).toThrow(/listed in bundles/);
     const badLink = structuredClone(base);
     badLink.bundles.functions.akaLink = 'https://example.com/x';
     expect(() => parseStarterConfig({ schemaVersion: 1, source: testConfig().source, bundles: badLink.bundles })).toThrow(/aka\.ms/);

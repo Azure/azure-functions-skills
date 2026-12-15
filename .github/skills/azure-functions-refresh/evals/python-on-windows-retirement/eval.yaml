@@ -1,0 +1,18 @@
+name: Python on Windows retirement
+description: recent-hosting.md entry. A model that misses the Windows retirement suggests upgrading Python in place.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: windows-queue-app
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We have a Python queue-triggered Function on Windows. I'd like to keep the existing Function App and move it to a newer Python version before April 2027. Is that enough to keep it processing messages? If not, give me a short migration plan.
+    rubric:
+      - Says Python Functions on Windows stop running at the March 31, 2027 retirement even though Azure retains the app configuration and content, so an in-place Python upgrade is not enough.
+      - Recommends creating a Linux function app on a supported plan, redeploying the code, migrating settings, and checking the queue trigger before cutover.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

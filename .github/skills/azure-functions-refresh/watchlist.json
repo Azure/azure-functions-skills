@@ -1,0 +1,30 @@
+{
+  "azureUpdatesProducts": [
+    "Azure Functions",
+    "Microsoft Foundry",
+    "Azure AI Foundry",
+    "Azure Cosmos DB",
+    "Azure Blob Storage",
+    "Storage Accounts",
+    "Queue Storage",
+    "Table Storage",
+    "Service Bus",
+    "Event Hubs",
+    "Event Grid",
+    "Key Vault",
+    "Microsoft Entra ID (formerly Azure AD)",
+    "Virtual Network",
+    "Azure Private Link",
+    "App Service",
+    "Azure Container Apps",
+    "Azure Monitor",
+    "API Management",
+    "Azure Managed Redis",
+    "Azure Cache for Redis",
+    "Azure Resource Manager",
+    "Logic Apps"
+  ],
+  "githubReleases": [
+    "Azure/bicep"
+  ]
+}

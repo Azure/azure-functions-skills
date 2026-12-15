@@ -99,6 +99,8 @@ try {
     # tar on PATH cannot misread drive-letter paths.
     $tar = if ($isWindowsHost) { [IO.Path]::Combine($env:SystemRoot, 'System32', 'tar.exe') } else { 'tar' }
     $member = "$archivePrefix$commit/$payloadPath"
+    # bsdtar 3.8 does not create the parents of a selected member.
+    [void][IO.Directory]::CreateDirectory([IO.Path]::Combine($temporary, "$archivePrefix$commit"))
     $ErrorActionPreference = 'Continue'
     & $tar -xzf $archive -C $temporary $member 2>&1 | Out-Null
     $tarStatus = $LASTEXITCODE

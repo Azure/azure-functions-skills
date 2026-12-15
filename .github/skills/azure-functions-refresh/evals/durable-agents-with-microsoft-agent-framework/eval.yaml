@@ -1,0 +1,18 @@
+name: Durable agents with Microsoft Agent Framework
+description: recent-capabilities.md entry. A model that treats Durable Task as an agent framework recommends replacing the existing agent or writing custom checkpointing.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: resume-agent-after-approval
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We have a Python agent built with Microsoft Agent Framework and hosted in Azure Functions. It waits hours for approval and needs to resume after a worker restarts. Do I have to rewrite the agent around Durable Functions or store its state myself? Give me a short recommendation for what to keep and what to add.
+    rubric:
+      - Recommends keeping Microsoft Agent Framework and adding its Durable Task integration rather than replacing the framework with Durable Task.
+      - Identifies Durable Task Scheduler as the backend that checkpoints agent sessions and tool calls for recovery.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

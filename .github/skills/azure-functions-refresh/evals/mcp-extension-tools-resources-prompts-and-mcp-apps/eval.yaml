@@ -1,0 +1,18 @@
+name: "MCP extension: tools, resources, prompts, and MCP Apps"
+description: recent-capabilities.md entry. A model that knows only MCP tool triggers misses the resource trigger that serves the interactive UI.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: interactive-ui-from-functions-tool
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      We have a Node.js Azure Functions MCP tool that looks up warehouse stock. The client supports MCP Apps, and I want it to render a clickable inventory card right in chat. Can the Functions MCP extension do that, and which triggers would I use? The project is on @azure/functions 4.8.0. Keep it short and skip the code.
+    rubric:
+      - Uses the Functions MCP extension's tool trigger for the lookup and a resource trigger to serve the interactive UI as an MCP App.
+      - Says @azure/functions 4.8.0 is below the minimum and calls for version 4.9.0 or later.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

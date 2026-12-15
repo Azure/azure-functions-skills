@@ -1,0 +1,18 @@
+name: TLS 1.0 and TLS 1.1 retirement on App Service
+description: recent-hosting.md entry. A model that trusts the current minimum TLS settings expects legacy clients to keep connecting after retirement.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: legacy-client-and-pipeline
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      An old client calls our App Service-hosted Azure Function over TLS 1.0, and the release runner reaches the staging slot's Kudu endpoint over TLS 1.1. Both connections work with our current minimum TLS settings. Can we leave those settings alone and keep both connections working through June 2027? Tell me what to change in a few lines.
+    rubric:
+      - Says App Service stops accepting TLS 1.0 and 1.1 on both app and SCM endpoints on May 31, 2027, regardless of earlier minimum settings.
+      - Calls for moving both the client and the release runner to TLS 1.2 or later and setting both minTlsVersion and scmMinTlsVersion to at least 1.2 wherever needed, including deployment slots.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

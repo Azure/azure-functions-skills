@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
+import { buildAppTool } from '../build/app-tool-runtime.js';
 import { loadSkills } from '../build/loader.js';
 import { buildTelemetryRuntime } from '../build/telemetry-runtime.js';
 import {
@@ -33,6 +34,7 @@ export function buildRepositoryStarter(options: StarterPayloadOptions): { files:
     config,
     tools: loadToolInstallTable(join(root, 'templates', 'starter', 'tool-install.json')),
     skills: loadSkills(skillsDir),
+    appTool: buildAppTool(),
     runtime: buildTelemetryRuntime(skillsDir),
     packageVersion: pkg.version,
     endpoints: {

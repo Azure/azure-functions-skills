@@ -1,0 +1,18 @@
+name: Event Hubs extension 6
+description: recent-capabilities.md entry. A model that reuses Event Hubs 5 settings misses the new batch-size default or leaves prefetchCount nested.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: preserve-event-hubs-batching
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      I'm upgrading an Azure Functions app from Event Hubs extension 5 to 6 and want to keep its batching behavior. We never set a batch size and currently set prefetchCount under extensions.eventHubs.eventProcessorOptions. What changed, and which host.json settings should I use now? Just list the setting paths and values to keep or change.
+    rubric:
+      - Says the default batch size changed from 10 to 100 and tells the user to set extensions.eventHubs.maxEventBatchSize to 10 to preserve the old behavior.
+      - Moves the existing prefetchCount value directly to extensions.eventHubs.prefetchCount and removes the eventProcessorOptions wrapper.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

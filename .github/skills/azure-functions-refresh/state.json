@@ -1,0 +1,14 @@
+{
+  "collectedThrough": "2026-12-09",
+  "supportedModels": [
+    "claude-opus-5.5",
+    "gpt-6.2-sol"
+  ],
+  "lastStaleCheck": {
+    "date": "2026-12-10",
+    "models": [
+      "claude-opus-5.5",
+      "gpt-6.2-sol"
+    ]
+  }
+}

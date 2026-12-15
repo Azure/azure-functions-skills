@@ -1,0 +1,18 @@
+name: Node.js Service Bus SDK type bindings
+description: recent-capabilities.md entry. A model that assumes Node.js Service Bus triggers cannot settle messages manually recommends a separate receiver.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: settle-from-node-service-bus-trigger
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Node.js Azure Functions Service Bus queue trigger needs to complete a message after saving an order or abandon it if the database is temporarily down. Can the trigger do that without creating a separate Service Bus receiver? Preview is fine. Give me the package and settings, plus what I call in the handler.
+    rubric:
+      - Identifies the @azure/functions-extensions-servicebus package and enables the SDK type binding with sdkBinding set to true.
+      - Disables autoCompleteMessages and uses the ServiceBusMessageContext actions to complete or abandon the received message.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

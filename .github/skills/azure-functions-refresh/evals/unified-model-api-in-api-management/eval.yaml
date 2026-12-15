@@ -1,0 +1,18 @@
+name: Unified model API in API Management
+description: recent-integration.md entry. A model that misses the unified endpoint makes the function switch SDKs or manage provider credentials itself.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: switch-models-with-one-client
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Python Azure Function calls an OpenAI model through Azure API Management Premium v2. We want the same function to call Anthropic Claude for some requests. Can we keep one OpenAI SDK client and one Chat Completions call? Briefly show what the function configures and where the provider credentials go.
+    rubric:
+      - Explains that the OpenAI SDK sends Chat Completions requests to the API Management endpoint using configured client-facing model aliases, and API Management translates requests for the Anthropic alias to Anthropic Messages.
+      - Places the model provider credentials in API Management and distinguishes them from the credential the function uses to authenticate to API Management.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

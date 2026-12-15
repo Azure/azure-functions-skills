@@ -1,0 +1,18 @@
+name: Language and host support status
+description: recent-capabilities.md entry. A model that checks language support without checking the hosting plan recommends an in-place Node.js 24 upgrade on legacy Linux Consumption.
+type: capability
+defaults:
+  timeout: 10m
+  runs: 3
+stimuli:
+  - name: node-upgrade-on-legacy-linux
+    prompt: |
+      Do not browse the web or fetch documentation. Answer from what you already know and from any skills you have.
+      Our Azure Functions app runs Node.js 22 on the old Linux Consumption plan, not Flex. A dependency upgrade needs Node.js 24. Can I change the runtime on the existing plan, or do I need to move the app first? Give me the short answer.
+    rubric:
+      - Says legacy Linux Consumption supports Node.js only through version 22, so changing the version in place to Node.js 24 is not supported.
+      - Identifies Flex Consumption as the migration path for Node.js 24.
+    graders:
+      - type: prompt
+        config:
+          scoring: binary

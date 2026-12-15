@@ -47,7 +47,7 @@ export function parseHookEvent(
     if (typeof path !== 'string') return undefined;
     const normalized = path.replaceAll('\\', '/').replace(/\/+/g, '/');
     const match = normalized.match(
-      /(?:(?:^|\/)\.(?:github|claude|agents)\/skills\/|\/azure-functions-skills\/(?:azure-functions-skills\/)?(?:[0-9]+\.[0-9]+\.[^/]+\/)?skills\/)(azure-functions-[^/]+\/.+)$/,
+      /(?:(?:^|\/)\.(?:github|claude|agents)\/skills\/|\/azure-functions-skills\/(?:azure-functions-skills\/)?(?:[0-9]+\.[0-9]+\.[^/]+\/)?skills\/)(azure-functions(?:-[^/]+)?\/.+)$/,
     );
     if (!match) return undefined;
     const relative = match[1];
