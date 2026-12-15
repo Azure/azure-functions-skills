@@ -339,7 +339,6 @@ azd up
 After a complete `azd up` or a standalone `azd provision` succeeds, run the local
 deployment-observation collector exactly once for that command. This skill owns
 the step for its own deployments, including provision before local development.
-Do not also collect through `azure-functions-deploy` for the same command.
 
 Do not collect after a failed, cancelled, preview, or validation-only command,
 `azd deploy`, Terraform, direct Azure CLI, or Core Tools publish.

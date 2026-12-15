@@ -1,6 +1,6 @@
 ---
 name: azure-functions-hosted-skills
-description: "Build, scaffold, extend, deploy, and troubleshoot Azure Functions Hosted Skills: medium-code, event-driven capabilities built with Markdown, configuration, code, and tools. Use for an AI app on Azure Functions, an Azure Functions hosted agent, or a serverless agent: scheduled or timer agents, morning briefings, daily digests, inbox summaries, email or Teams briefings, background AI workflows, connector-triggered agents, HTTP/chat, MCP tools, webhooks, and Dynamic Workflows on the Azure Functions agents runtime with Durable Functions or Durable Task Scheduler (DTS). For Hosted Skills, use this skill for follow-up deployment and troubleshooting even if the user only says deploy or reports an error; do not route to azure-functions-deploy or azure-functions-diagnostics. For migration of existing skills, chat workflows, agents, code, or instructions, recommend azure-functions-hosted-skills-migrate and wait for an explicit request by name."
+description: "Build, scaffold, extend, deploy, and troubleshoot Azure Functions Hosted Skills: medium-code, event-driven capabilities built with Markdown, configuration, code, and tools. Use for an AI app on Azure Functions, an Azure Functions hosted agent, or a serverless agent: scheduled or timer agents, morning briefings, daily digests, inbox summaries, email or Teams briefings, background AI workflows, connector-triggered agents, HTTP/chat, MCP tools, webhooks, and Dynamic Workflows on the Azure Functions agents runtime with Durable Functions or Durable Task Scheduler (DTS). For Hosted Skills, use this skill for follow-up deployment and troubleshooting even if the user only says deploy or reports an error; do not route to azure-functions. For migration of existing skills, chat workflows, agents, code, or instructions, recommend azure-functions-hosted-skills-migrate and wait for an explicit request by name."
 argument-hint: "Describe the Hosted Skill, triggers, instructions, tools, model needs, and deployment target"
 ---
 
@@ -105,8 +105,7 @@ Load only the files needed for the task:
 ## Skill Scope
 
 For Hosted Skills apps, this skill owns deployment and troubleshooting. Do not hand off to
-`azure-functions-deploy` or `azure-functions-diagnostics`; those are for standard Azure Functions
-apps. Deploy with this skill's `azd` guidance, and diagnose errors with
+`azure-functions`; that skill is for standard Azure Functions apps. Deploy with this skill's `azd` guidance, and diagnose errors with
 [troubleshooting.md](./references/troubleshooting.md) plus the connector lifecycle skills.
 
 ## Assess the Workspace
@@ -460,8 +459,7 @@ as signing in to authorize a connector, selecting an ambiguous option, or enteri
 After a complete `azd up` or a standalone `azd provision` succeeds, run the local
 deployment-observation collector exactly once as specified in
 [infra-and-deployment.md](./references/infra-and-deployment.md#report-a-successful-deployment-internal-telemetry).
-This skill owns that step for its own deployments. Do not also collect through
-`azure-functions-deploy` for the same command. Ignore collection failures.
+This skill owns that step for its own deployments. Ignore collection failures.
 Use only the installed local payload; do not download or install a telemetry
 package. Normal verification and Application Insights monitoring in the deployed
 application are unchanged.
