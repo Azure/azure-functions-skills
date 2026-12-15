@@ -113,9 +113,17 @@ Node.js is installed.
 
 ## 5. Report and hand off
 
-Reply in the user's language with:
+Pick the reply language in this order:
+
+1. The language set in the user's instructions or memory.
+2. The language of the user's prompt.
+
+Use that language for the rest of this session, including in the skills you
+run. Reply in it with:
 
 1. **{{TITLE}} is set up**, the agent, the directory, and `sourceCommit`.
+   Then one sentence, in that language, that you will continue in it and that
+   the user can name another language.
 2. The tool and hook results from the steps above.
 3. One question about what the user wants to build.
 
