@@ -6,9 +6,12 @@
 
 ## What & why
 
-Azure Functions Skills equips your coding agent with Functions-specific knowledge — trigger/binding patterns, language anti-patterns, runtime versions, deployment best practices — so the agent gives accurate guidance instead of generic advice.
+Top coding models already know Azure Functions well. What they get wrong is what changed after their training: new hosting plans, retirements, new extensions, and Foundry integration. Azure Functions Skills teaches your agent only those facts, in the smallest context it can.
 
-The `azure-functions` skill provides Functions-specific guidance. The `azure-functions-template` skill bundles [`scripts/templates.mjs`](docs/cli-reference.md#bundled-skill-script) to find and download official Azure Functions project templates.
+- **Only what models have not learned.** `azure-functions` is a short router. It points to topic files under `references/`, and the agent reads only the file it needs. The skill does not teach `az`, `func`, or REST calls that models already run correctly.
+- **Recent changes are tested.** Each recent-change entry in `references/recent-*.md` has a [Vally](https://www.npmjs.com/package/@microsoft/vally-cli) A/B scenario that runs with and without the skill. An entry stays only while models without the skill still give the stale answer.
+- **Maintained by a loop.** The `azure-functions-refresh` maintainer skill finds new Azure updates, adds entries and scenarios, reruns the A/B, and retires entries that the models have learned.
+- **Small expert skills.** `azure-functions-advisor` guides architecture, hosting, and integration decisions. `azure-functions-template` starts a project from the closest official template with [`scripts/templates.mjs`](docs/cli-reference.md#bundled-skill-script). Both read their facts from `azure-functions` instead of repeating them.
 
 ## Prerequisites
 
@@ -24,11 +27,7 @@ Open GitHub Copilot, Claude Code, or Codex in your project directory and paste:
 Read https://aka.ms/azure-functions-starter and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.
 ```
 
-To try the v2 preview from the `functions-skills-v2-unified` branch, paste this prompt instead. It installs `azure-functions`, `azure-functions-advisor`, `azure-functions-template`, `azure-functions-help`, and `azure-functions-feedback` from that branch:
-
-```text
-Read https://raw.githubusercontent.com/Azure/azure-functions-skills/functions-skills-v2-unified/starter/functions/start.md and follow it to set up Azure Functions Skills in this directory. Use the one-liner for your OS and coding agent; I authorize that one command for this directory only. Do not open a Canvas. Load no other skills until setup is reported; then use the skills it added to this directory.
-```
+The starter installs `azure-functions`, `azure-functions-advisor`, `azure-functions-template`, `azure-functions-help`, `azure-functions-feedback`, and the Hosted Skills and Connector skills. It then asks what you want to build and hands off to `azure-functions-advisor` in the same session. The agent replies in the language from your instructions or your prompt. To use another language, say so.
 
 For Azure Functions Hosted Skills, open the agent in a new, empty directory and paste one of these prompts instead. Each installs the five Hosted Skills and Connector skills together with one official starter sample (Python, azd, Bicep). Pick the trigger your skill reacts to:
 
@@ -210,7 +209,9 @@ The `azure-functions-help` skill is the getting-started guide for `azure-functio
 
 ## Contributing
 
-We welcome contributions. To add or improve a skill, edit the files under [`templates/skills/`](templates/skills/), then run `npm run build:plugin-payload` to regenerate the published plugin payload. The release process delivers the skill to all supported coding agents.
+We welcome contributions. To add or improve a skill, edit the files under [`templates/skills/`](templates/skills/), then run `npm run build:plugin-payload` and `npm run build:starter` to regenerate the published payloads. The release process delivers the skill to all supported coding agents.
+
+To add, check, or retire an `azure-functions` fact, use the [`azure-functions-refresh`](.github/skills/azure-functions-refresh/SKILL.md) maintainer skill. It keeps each entry paired with its A/B scenario.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide.
 

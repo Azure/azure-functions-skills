@@ -46,6 +46,15 @@ describe('parseHookEvent', () => {
     }, {})).toMatchObject({ eventType: 'skill_invocation', skillName: 'azure-functions-help' });
   });
 
+  it('counts reads of the azure-functions skill and its references', () => {
+    expect(parseHookEvent({
+      toolName: 'view', toolArgs: { path: '.agents/skills/azure-functions/SKILL.md' },
+    }, {})).toMatchObject({ eventType: 'skill_invocation', skillName: 'azure-functions' });
+    expect(parseHookEvent({
+      toolName: 'Read', tool_input: { file_path: '/repo/.claude/skills/azure-functions/references/recent-hosting.md' },
+    }, {})).toMatchObject({ eventType: 'reference_file_read', fileReference: 'azure-functions/references/recent-hosting.md' });
+  });
+
   it.each([
     ['skill', { skill: 'azure-functions-help', secret: 'private-input' }, {
       eventType: 'skill_invocation', skillName: 'azure-functions-help',
