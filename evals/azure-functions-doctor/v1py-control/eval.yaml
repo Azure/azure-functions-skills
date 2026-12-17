@@ -1,0 +1,28 @@
+name: v1py-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/v1py-control/README.md
+      dest: README.md
+    - src: ../fixtures/v1py-control/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/v1py-control/host.json
+      dest: host.json
+    - src: ../fixtures/v1py-control/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: v1py-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the async handler blocks its event loop with synchronous HTTP, creates its HTTP client per invocation, or stores processed item statistics in mutable process-local business state. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: python-async-http
+        type: prompt
+        config:
+          scoring: binary

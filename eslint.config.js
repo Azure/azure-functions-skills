@@ -21,6 +21,7 @@ export default [
       '.github/plugins/**/hooks/runtime/**',
       '.github/plugins/**/skills/azure-functions-template/scripts/*.mjs',
       'starter/**',
+      'evals/*/fixtures/**',
       'coverage/**',
     ],
   },

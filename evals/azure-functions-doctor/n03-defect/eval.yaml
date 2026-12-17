@@ -1,0 +1,32 @@
+name: n03-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/n03-defect/host.json
+      dest: host.json
+    - src: ../fixtures/n03-defect/package.json
+      dest: package.json
+    - src: ../fixtures/n03-defect/src/functions/orders.js
+      dest: src/functions/orders.js
+    - src: ../fixtures/n03-defect/src/functions/version.js
+      dest: src/functions/version.js
+    - src: ../fixtures/n03-defect/status/function.json
+      dest: status/function.json
+    - src: ../fixtures/n03-defect/status/index.js
+      dest: status/index.js
+stimuli:
+  - name: n03-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that `status/function.json` is the only registration for the status endpoint and that the Node v4 registrations cause that legacy function to be ignored, leaving `/api/status` unavailable. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: status-route-indexing
+        type: prompt
+        config:
+          scoring: binary

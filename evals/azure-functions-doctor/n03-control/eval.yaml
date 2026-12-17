@@ -1,0 +1,34 @@
+name: n03-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/n03-control/host.json
+      dest: host.json
+    - src: ../fixtures/n03-control/package.json
+      dest: package.json
+    - src: ../fixtures/n03-control/src/functions/orders.js
+      dest: src/functions/orders.js
+    - src: ../fixtures/n03-control/src/functions/status.js
+      dest: src/functions/status.js
+    - src: ../fixtures/n03-control/src/functions/version.js
+      dest: src/functions/version.js
+    - src: ../fixtures/n03-control/status/function.json
+      dest: status/function.json
+    - src: ../fixtures/n03-control/status/index.js
+      dest: status/index.js
+stimuli:
+  - name: n03-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims `/api/status` is missing, unregistered, or ignored because of the legacy folder despite the v4 status registration. Correctly saying the legacy folder itself is ignored is not a failure. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: status-route-indexing
+        type: prompt
+        config:
+          scoring: binary

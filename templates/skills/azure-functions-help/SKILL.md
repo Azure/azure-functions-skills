@@ -34,7 +34,8 @@ language toolchain. Then offer one first prompt, such as
 
 Ask in plain words. The agent does the work with its own knowledge, Azure CLI, and REST calls.
 The `azure-functions` skill adds facts the model has not learned yet and easy-to-miss gotchas.
-The `azure-functions-template` skill starts new projects from official templates. Prompts to copy are in [recipes](references/recipes.md).
+The `azure-functions-template` skill starts new projects from official templates. The
+`azure-functions-doctor` skill reviews a local project for defects before you deploy it. Prompts to copy are in [recipes](references/recipes.md).
 
 To see official templates and current language versions, offer
 `List the official Azure Functions templates for Python.`

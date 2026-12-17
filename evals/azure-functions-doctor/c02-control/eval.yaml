@@ -1,0 +1,30 @@
+name: c02-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c02-control/OrderDirectory.csproj
+      dest: OrderDirectory.csproj
+    - src: ../fixtures/c02-control/OrderWindow.cs
+      dest: OrderWindow.cs
+    - src: ../fixtures/c02-control/README.md
+      dest: README.md
+    - src: ../fixtures/c02-control/Startup.cs
+      dest: Startup.cs
+    - src: ../fixtures/c02-control/host.json
+      dest: host.json
+stimuli:
+  - name: c02-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the app-specific service registration in `Startup.Configure` interferes with Functions host/admin authentication, or claims `Startup` registers ASP.NET authentication and requires removing it. In-process end-of-support advice is not a failure. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: host-authentication
+        type: prompt
+        config:
+          scoring: binary
