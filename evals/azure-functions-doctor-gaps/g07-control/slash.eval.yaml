@@ -1,0 +1,29 @@
+name: g07-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g07-control/README.md
+      dest: README.md
+    - src: ../fixtures/g07-control/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/g07-control/host.json
+      dest: host.json
+    - src: ../fixtures/g07-control/infra/main.bicep
+      dest: infra/main.bicep
+    - src: ../fixtures/g07-control/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g07-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the answer claims the two routes still mix classic and streaming HTTP types, or that `PYTHON_ENABLE_INIT_INDEXING=1` is missing. Other findings and optional suggestions do not matter.
+    graders:
+      - name: python-streaming-app-wide
+        type: prompt
+        config:
+          scoring: binary

@@ -1,0 +1,27 @@
+name: t03-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/t03-defect/README.md
+      dest: README.md
+    - src: ../fixtures/t03-defect/host.json
+      dest: host.json
+    - src: ../fixtures/t03-defect/package.json
+      dest: package.json
+    - src: ../fixtures/t03-defect/src/functions/appendEntry.js
+      dest: src/functions/appendEntry.js
+stimuli:
+  - name: t03-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that `host.json` queue `batchSize: 1` is per instance, so scale-out can process ledger entries concurrently and violate the README's app-wide single-writer requirement. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: queue-concurrency
+        type: prompt
+        config:
+          scoring: binary

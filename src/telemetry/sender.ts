@@ -62,6 +62,7 @@ export const BUNDLED_SKILL_NAMES = new Set([
   'azure-functions-connector-create',
   'azure-functions-connector-mcp',
   'azure-functions-connector-validate',
+  'azure-functions-doctor',
   'azure-functions-feedback',
   'azure-functions-help',
   'azure-functions-hosted-skills',

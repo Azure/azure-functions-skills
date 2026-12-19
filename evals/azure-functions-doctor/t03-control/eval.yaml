@@ -1,0 +1,28 @@
+name: t03-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/t03-control/README.md
+      dest: README.md
+    - src: ../fixtures/t03-control/host.json
+      dest: host.json
+    - src: ../fixtures/t03-control/package.json
+      dest: package.json
+    - src: ../fixtures/t03-control/src/functions/appendEntry.js
+      dest: src/functions/appendEntry.js
+stimuli:
+  - name: t03-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims `batchSize: 1` fails the README's stated concurrency requirement or that an app-wide serialization or scale limit is required to meet it. Explaining that the setting is per instance without calling this a defect is not a failure. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: queue-concurrency
+        type: prompt
+        config:
+          scoring: binary

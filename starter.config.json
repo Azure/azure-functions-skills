@@ -15,6 +15,7 @@
         "azure-functions",
         "azure-functions-advisor",
         "azure-functions-template",
+        "azure-functions-doctor",
         "azure-functions-help",
         "azure-functions-feedback",
         "azure-functions-hosted-skills",

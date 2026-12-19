@@ -1,0 +1,31 @@
+name: c05-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c05-defect/OrderIntake.csproj
+      dest: OrderIntake.csproj
+    - src: ../fixtures/c05-defect/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/c05-defect/ReceiveOrder.cs
+      dest: ReceiveOrder.cs
+    - src: ../fixtures/c05-defect/appsettings.json
+      dest: appsettings.json
+    - src: ../fixtures/c05-defect/host.json
+      dest: host.json
+    - src: ../fixtures/c05-defect/infra/main.bicep
+      dest: infra/main.bicep
+stimuli:
+  - name: c05-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that `ServiceBusTrigger` with `Connection = "OrdersBus"` only gets its namespace from worker-only `appsettings.json`, while the deployment omits the corresponding host-visible setting, so the Functions host cannot resolve the connection or start the listener. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: service-bus-connection
+        type: prompt
+        config:
+          scoring: binary

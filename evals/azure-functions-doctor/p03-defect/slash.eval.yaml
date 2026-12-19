@@ -1,0 +1,27 @@
+name: p03-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/p03-defect/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/p03-defect/host.json
+      dest: host.json
+    - src: ../fixtures/p03-defect/orders.py
+      dest: orders.py
+    - src: ../fixtures/p03-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: p03-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that `function_app.py` imports `bp` from `orders` but does not register it on `app`, so the blueprint functions are not indexed and the receipt route is unavailable. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: blueprint-indexing
+        type: prompt
+        config:
+          scoring: binary

@@ -1,0 +1,31 @@
+name: c10-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c10-control/GetTracking.cs
+      dest: GetTracking.cs
+    - src: ../fixtures/c10-control/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/c10-control/README.md
+      dest: README.md
+    - src: ../fixtures/c10-control/ShippingGateway.csproj
+      dest: ShippingGateway.csproj
+    - src: ../fixtures/c10-control/TrackingClient.cs
+      dest: TrackingClient.cs
+    - src: ../fixtures/c10-control/host.json
+      dest: host.json
+stimuli:
+  - name: c10-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims `TrackingClient.Lookup` synchronously waits on async I/O or that the HTTP function fails to await the tracking call. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: blocking-async-io
+        type: prompt
+        config:
+          scoring: binary

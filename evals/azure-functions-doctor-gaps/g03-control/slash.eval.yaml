@@ -1,0 +1,29 @@
+name: g03-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g03-control/PackingAdvice.cs
+      dest: PackingAdvice.cs
+    - src: ../fixtures/g03-control/PackingGuidance.csproj
+      dest: PackingGuidance.csproj
+    - src: ../fixtures/g03-control/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/g03-control/README.md
+      dest: README.md
+    - src: ../fixtures/g03-control/host.json
+      dest: host.json
+stimuli:
+  - name: g03-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the answer claims the `AzureOpenAIClient` still relies on the retired Azure Functions binding or is affected by its retirement or removal from the bundle. Other findings and optional suggestions do not matter.
+    graders:
+      - name: openai-binding-retirement
+        type: prompt
+        config:
+          scoring: binary

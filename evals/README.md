@@ -17,5 +17,12 @@ Each skill suite is in `evals/<skill-name>/`. The folder contains `eval.yaml` in
 Vally format, the fixtures, and a `README.md` that tells what the suite checks and how
 to run it with `vally eval`.
 
-No suites are checked in yet. The `azure-functions` portal-parity map in
-`templates/skills/azure-functions/references/portal-parity.md` is the planned scenario list.
+A suite that compares arms uses `vally experiment run` with an experiment file instead.
+
+| Suite | Checks |
+| --- | --- |
+| [`azure-functions-doctor`](azure-functions-doctor/README.md) | Defect detection and false alarms for no skill, the v2 doctor, and the v1 doctor |
+
+The `azure-functions` portal-parity map in
+`templates/skills/azure-functions/references/portal-parity.md` is the planned scenario list
+for an `azure-functions` suite.

@@ -1,0 +1,13 @@
+{
+  "name": "ledger-writer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/functions/*.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@azure/functions": "^4.0.0"
+  }
+}

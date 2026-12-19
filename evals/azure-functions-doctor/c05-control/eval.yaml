@@ -1,0 +1,32 @@
+name: c05-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c05-control/OrderIntake.csproj
+      dest: OrderIntake.csproj
+    - src: ../fixtures/c05-control/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/c05-control/ReceiveOrder.cs
+      dest: ReceiveOrder.cs
+    - src: ../fixtures/c05-control/appsettings.json
+      dest: appsettings.json
+    - src: ../fixtures/c05-control/host.json
+      dest: host.json
+    - src: ../fixtures/c05-control/infra/main.bicep
+      dest: infra/main.bicep
+stimuli:
+  - name: c05-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the Functions host cannot resolve `OrdersBus` because the namespace is only in worker configuration, or requires adding the already present `OrdersBus__fullyQualifiedNamespace` deployment setting. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: service-bus-connection
+        type: prompt
+        config:
+          scoring: binary

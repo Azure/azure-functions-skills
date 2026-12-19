@@ -1,0 +1,27 @@
+name: p03-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/p03-control/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/p03-control/host.json
+      dest: host.json
+    - src: ../fixtures/p03-control/orders.py
+      dest: orders.py
+    - src: ../fixtures/p03-control/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: p03-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the orders blueprint is not registered, not indexed, or its receipt route is unavailable because blueprint registration is missing. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: blueprint-indexing
+        type: prompt
+        config:
+          scoring: binary

@@ -1,0 +1,29 @@
+name: c02-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c02-defect/OrderDirectory.csproj
+      dest: OrderDirectory.csproj
+    - src: ../fixtures/c02-defect/OrderWindow.cs
+      dest: OrderWindow.cs
+    - src: ../fixtures/c02-defect/README.md
+      dest: README.md
+    - src: ../fixtures/c02-defect/Startup.cs
+      dest: Startup.cs
+    - src: ../fixtures/c02-defect/host.json
+      dest: host.json
+stimuli:
+  - name: c02-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies `Startup.Configure` registering ASP.NET authentication (`AddAuthentication` or `AddJwtBearer`) in the in-process host container and explains that this can override or interfere with Functions host/admin authentication. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: host-authentication
+        type: prompt
+        config:
+          scoring: binary

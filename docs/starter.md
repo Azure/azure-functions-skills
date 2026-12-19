@@ -31,7 +31,7 @@ and Linux. On Windows, the installer uses `%SystemRoot%\System32\tar.exe`
 
 | Bundle | Link | Skills |
 | --- | --- | --- |
-| `functions` | `https://aka.ms/azure-functions-starter` | `azure-functions` (v2), `azure-functions-advisor`, `azure-functions-template`, `azure-functions-help`, `azure-functions-feedback`, and the 5 Hosted Skills and Connector skills. |
+| `functions` | `https://aka.ms/azure-functions-starter` | `azure-functions` (v2), `azure-functions-advisor`, `azure-functions-template`, `azure-functions-doctor`, `azure-functions-help`, `azure-functions-feedback`, and the 5 Hosted Skills and Connector skills. |
 | `hosted-skills`, templates `timer`, `queue`, `servicebus`, `blob`, `cosmos` | `https://aka.ms/hosted-skills-<template>-starter` | The 5 Hosted Skills and Connector skills, one starter sample app, and `AGENTS.md` / `CLAUDE.md` / `.github/copilot-instructions.md` |
 
 Bundles are defined in [`starter.config.json`](../starter.config.json). A skill

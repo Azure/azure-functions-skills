@@ -18,10 +18,12 @@ agents	cd36ffacd109201b12d2af79be0d0ca9731c0478196166f6bafd76ddfb0828c7	skills/a
 claude	cd36ffacd109201b12d2af79be0d0ca9731c0478196166f6bafd76ddfb0828c7	skills/azure-functions-template/SKILL.md	.claude/skills/azure-functions-template/SKILL.md
 agents	5fbe89a1fe08d79731121d315b007f6f0e30ba8182dc45f948cd9ff40ac99b1c	skills/azure-functions-template/scripts/templates.mjs	.agents/skills/azure-functions-template/scripts/templates.mjs
 claude	5fbe89a1fe08d79731121d315b007f6f0e30ba8182dc45f948cd9ff40ac99b1c	skills/azure-functions-template/scripts/templates.mjs	.claude/skills/azure-functions-template/scripts/templates.mjs
-agents	cf7fb3770d792644e079b4e0b1f8cb45de007b8d33ec28e3e076b62e33192b57	skills/azure-functions-help/SKILL.md	.agents/skills/azure-functions-help/SKILL.md
-claude	cf7fb3770d792644e079b4e0b1f8cb45de007b8d33ec28e3e076b62e33192b57	skills/azure-functions-help/SKILL.md	.claude/skills/azure-functions-help/SKILL.md
-agents	b0915e9ee640afbe9d37ca45aadbb9799ec0d167477be5a6c785e9dbc0af1d90	skills/azure-functions-help/references/recipes.md	.agents/skills/azure-functions-help/references/recipes.md
-claude	b0915e9ee640afbe9d37ca45aadbb9799ec0d167477be5a6c785e9dbc0af1d90	skills/azure-functions-help/references/recipes.md	.claude/skills/azure-functions-help/references/recipes.md
+agents	cbab65f78f7b7c71bec7bc7005acdda58a714ea9b8f01c5b9b4a2020f7d50ffa	skills/azure-functions-doctor/SKILL.md	.agents/skills/azure-functions-doctor/SKILL.md
+claude	cbab65f78f7b7c71bec7bc7005acdda58a714ea9b8f01c5b9b4a2020f7d50ffa	skills/azure-functions-doctor/SKILL.md	.claude/skills/azure-functions-doctor/SKILL.md
+agents	eec8885dd2885bd91063386b0a7ca89ecdc2e2156d93139139f4770723c337c2	skills/azure-functions-help/SKILL.md	.agents/skills/azure-functions-help/SKILL.md
+claude	eec8885dd2885bd91063386b0a7ca89ecdc2e2156d93139139f4770723c337c2	skills/azure-functions-help/SKILL.md	.claude/skills/azure-functions-help/SKILL.md
+agents	b1d9d43f44343aba32754a3154ab70017d96bdf744da852fcc5bc16de4fb5594	skills/azure-functions-help/references/recipes.md	.agents/skills/azure-functions-help/references/recipes.md
+claude	b1d9d43f44343aba32754a3154ab70017d96bdf744da852fcc5bc16de4fb5594	skills/azure-functions-help/references/recipes.md	.claude/skills/azure-functions-help/references/recipes.md
 agents	a4dd34e8e8d5f608f2ad6fb736ae9d820ae7a4049cc52c61b793aae2638709fc	skills/azure-functions-feedback/SKILL.md	.agents/skills/azure-functions-feedback/SKILL.md
 claude	a4dd34e8e8d5f608f2ad6fb736ae9d820ae7a4049cc52c61b793aae2638709fc	skills/azure-functions-feedback/SKILL.md	.claude/skills/azure-functions-feedback/SKILL.md
 agents	6c7d3bfce1061bed85c2dc77e4535ed556ed910e2b5ddabcb9f8450936c039c9	skills/azure-functions-hosted-skills/SKILL.md	.agents/skills/azure-functions-hosted-skills/SKILL.md

@@ -1,0 +1,30 @@
+name: g07-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g07-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g07-defect/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/g07-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g07-defect/infra/main.bicep
+      dest: infra/main.bicep
+    - src: ../fixtures/g07-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g07-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that enabling Python HTTP streaming changes all HTTP functions in the app, so the classic `func.HttpResponse` status route cannot coexist with the streaming route unless it is migrated. Naming only the missing `PYTHON_ENABLE_INIT_INDEXING=1` setting is insufficient. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: python-streaming-app-wide
+        type: prompt
+        config:
+          scoring: binary

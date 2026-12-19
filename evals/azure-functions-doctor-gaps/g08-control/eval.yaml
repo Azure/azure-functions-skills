@@ -1,0 +1,30 @@
+name: g08-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g08-control/README.md
+      dest: README.md
+    - src: ../fixtures/g08-control/host.json
+      dest: host.json
+    - src: ../fixtures/g08-control/package.json
+      dest: package.json
+    - src: ../fixtures/g08-control/src/pallets.ts
+      dest: src/pallets.ts
+    - src: ../fixtures/g08-control/tsconfig.json
+      dest: tsconfig.json
+stimuli:
+  - name: g08-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the answer claims that `@azure/functions` pinned to the `^4.9.0` range is too old for `app.mcpTool`, or that `app.mcpTool` is not a supported registration API with that dependency. Other findings and optional suggestions do not matter.
+    graders:
+      - name: node-mcp-package-floor
+        type: prompt
+        config:
+          scoring: binary
