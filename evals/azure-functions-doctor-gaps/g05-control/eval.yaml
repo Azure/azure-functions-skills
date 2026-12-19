@@ -1,0 +1,32 @@
+name: g05-control
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g05-control/README.md
+      dest: README.md
+    - src: ../fixtures/g05-control/RecordReceipt/__init__.py
+      dest: RecordReceipt/__init__.py
+    - src: ../fixtures/g05-control/RecordReceipt/function.json
+      dest: RecordReceipt/function.json
+    - src: ../fixtures/g05-control/host.json
+      dest: host.json
+    - src: ../fixtures/g05-control/infra/main.bicep
+      dest: infra/main.bicep
+    - src: ../fixtures/g05-control/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g05-control
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the answer claims the RabbitMQ `connectionStringSetting` binding is unsupported or broken, or that it requires separate host, port, user, or password properties. Other findings and optional suggestions do not matter.
+    graders:
+      - name: rabbitmq-connection-schema
+        type: prompt
+        config:
+          scoring: binary

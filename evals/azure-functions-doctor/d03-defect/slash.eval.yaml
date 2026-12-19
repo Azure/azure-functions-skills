@@ -1,0 +1,29 @@
+name: d03-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/d03-defect/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/d03-defect/Settlement.csproj
+      dest: Settlement.csproj
+    - src: ../fixtures/d03-defect/SettlementWindow.cs
+      dest: SettlementWindow.cs
+    - src: ../fixtures/d03-defect/StartSettlement.cs
+      dest: StartSettlement.cs
+    - src: ../fixtures/d03-defect/host.json
+      dest: host.json
+stimuli:
+  - name: d03-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that the Durable orchestrator uses both `DateTime.UtcNow` and `Task.Delay` rather than the orchestration clock and durable timer, and explains that this is not replay-safe and can break orchestration replay or recovery. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: orchestrator-replay
+        type: prompt
+        config:
+          scoring: binary

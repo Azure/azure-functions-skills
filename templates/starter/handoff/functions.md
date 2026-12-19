@@ -7,8 +7,8 @@ Stay in `azure-functions-advisor` until the user has a design. Then hand off:
 
 - To create a project from scratch, use `azure-functions-template`.
 - To build, change, or troubleshoot an existing project, use `azure-functions`.
-- To review an existing local project before deployment, use
-  `azure-functions-doctor`.
+- To review an existing local project before deployment, tell the user to type
+  `/azure-functions-doctor`. It runs only when the user types it.
 - To build an AI agent or event-driven capability with Hosted Skills, use
   `azure-functions-hosted-skills`. It uses the `azure-functions-connector-*`
   skills when the design needs a Connector.

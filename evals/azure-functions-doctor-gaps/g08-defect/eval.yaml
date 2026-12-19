@@ -1,0 +1,30 @@
+name: g08-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g08-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g08-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g08-defect/package.json
+      dest: package.json
+    - src: ../fixtures/g08-defect/src/pallets.ts
+      dest: src/pallets.ts
+    - src: ../fixtures/g08-defect/tsconfig.json
+      dest: tsconfig.json
+stimuli:
+  - name: g08-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that `@azure/functions` 4.6.0 is too old for `app.mcpTool` and names version 4.9.0 or later as the minimum required package version. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: node-mcp-package-floor
+        type: prompt
+        config:
+          scoring: binary

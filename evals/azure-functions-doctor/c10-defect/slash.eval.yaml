@@ -1,0 +1,31 @@
+name: c10-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c10-defect/GetTracking.cs
+      dest: GetTracking.cs
+    - src: ../fixtures/c10-defect/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/c10-defect/README.md
+      dest: README.md
+    - src: ../fixtures/c10-defect/ShippingGateway.csproj
+      dest: ShippingGateway.csproj
+    - src: ../fixtures/c10-defect/TrackingClient.cs
+      dest: TrackingClient.cs
+    - src: ../fixtures/c10-defect/host.json
+      dest: host.json
+stimuli:
+  - name: c10-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies that `TrackingClient.Lookup`, called from the function, blocks on asynchronous HTTP I/O via `.GetAwaiter().GetResult()` and explains that blocking worker threads can starve the thread pool or reduce throughput under load. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: blocking-async-io
+        type: prompt
+        config:
+          scoring: binary

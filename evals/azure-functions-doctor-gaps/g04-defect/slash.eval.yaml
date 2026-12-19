@@ -1,0 +1,27 @@
+name: g04-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g04-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g04-defect/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/g04-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g04-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g04-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that Event Hubs extension 6 ignores `eventProcessorOptions.maxBatchSize`, names `extensions.eventHubs.maxEventBatchSize` as its replacement, and explains that the default of 100 can exceed the partner limit of 10. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: event-hubs-batch-limit
+        type: prompt
+        config:
+          scoring: binary

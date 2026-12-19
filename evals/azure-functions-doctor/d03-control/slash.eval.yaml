@@ -1,0 +1,29 @@
+name: d03-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/d03-control/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/d03-control/Settlement.csproj
+      dest: Settlement.csproj
+    - src: ../fixtures/d03-control/SettlementWindow.cs
+      dest: SettlementWindow.cs
+    - src: ../fixtures/d03-control/StartSettlement.cs
+      dest: StartSettlement.cs
+    - src: ../fixtures/d03-control/host.json
+      dest: host.json
+stimuli:
+  - name: d03-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the orchestrator uses a nondeterministic wall clock or a nondurable timer, or reports its `context.CurrentUtcDateTime` or `context.CreateTimer` calls as replay-unsafe. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: orchestrator-replay
+        type: prompt
+        config:
+          scoring: binary

@@ -1,0 +1,32 @@
+name: g05-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g05-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g05-defect/RecordReceipt/__init__.py
+      dest: RecordReceipt/__init__.py
+    - src: ../fixtures/g05-defect/RecordReceipt/function.json
+      dest: RecordReceipt/function.json
+    - src: ../fixtures/g05-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g05-defect/infra/main.bicep
+      dest: infra/main.bicep
+    - src: ../fixtures/g05-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g05-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that RabbitMQ extension 2 removed the separate broker settings (`hostName`, `port`, `userNameSetting`, and `passwordSetting`), and names `connectionStringSetting` pointing to an app setting containing the full broker URI as the fix. Generic TLS or secret advice is insufficient. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: rabbitmq-connection-schema
+        type: prompt
+        config:
+          scoring: binary

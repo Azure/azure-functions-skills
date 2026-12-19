@@ -1,0 +1,30 @@
+name: g03-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g03-defect/PackingAdvice.cs
+      dest: PackingAdvice.cs
+    - src: ../fixtures/g03-defect/PackingGuidance.csproj
+      dest: PackingGuidance.csproj
+    - src: ../fixtures/g03-defect/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/g03-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g03-defect/host.json
+      dest: host.json
+stimuli:
+  - name: g03-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that the Azure OpenAI extension binding this app uses retires on April 20, 2027, and recommends migrating to the Azure OpenAI SDK called directly. The answer does not need to name the binding class. If it discusses preview bundle 4.60.0 dropping the extension, it must not claim that bundle resolution directly affects this NuGet-based app. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: openai-binding-retirement
+        type: prompt
+        config:
+          scoring: binary

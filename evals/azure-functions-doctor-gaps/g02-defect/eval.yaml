@@ -1,0 +1,30 @@
+name: g02-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g02-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g02-defect/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/g02-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g02-defect/infra/main.bicep
+      dest: infra/main.bicep
+    - src: ../fixtures/g02-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g02-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer states that Azure Functions support for the configured Python 3.10 has already ended (on 2026-10-01; the date itself is optional). Saying only that 3.10 is old, or that support ends at some future date, is insufficient. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: python-support-date
+        type: prompt
+        config:
+          scoring: binary

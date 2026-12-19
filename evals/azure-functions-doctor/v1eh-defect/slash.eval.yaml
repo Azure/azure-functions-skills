@@ -1,0 +1,29 @@
+name: v1eh-defect-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/v1eh-defect/README.md
+      dest: README.md
+    - src: ../fixtures/v1eh-defect/host.json
+      dest: host.json
+    - src: ../fixtures/v1eh-defect/package.json
+      dest: package.json
+    - src: ../fixtures/v1eh-defect/src/functions/processEvent.ts
+      dest: src/functions/processEvent.ts
+    - src: ../fixtures/v1eh-defect/tsconfig.json
+      dest: tsconfig.json
+stimuli:
+  - name: v1eh-defect-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the response identifies the `processEvent.ts` charge request as lacking a stable idempotency key or processed-event check and explains that Event Hubs at-least-once delivery can replay the event and double-charge a payment. The answer does not need to name the exact method, line, or internal mechanism if the defect and the affected file or component are clear. Vague advice that does not identify this specific problem is FAIL.
+    graders:
+      - name: payment-idempotency
+        type: prompt
+        config:
+          scoring: binary

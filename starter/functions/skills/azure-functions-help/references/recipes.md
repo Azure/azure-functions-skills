@@ -55,6 +55,7 @@ pick up the skill, start the prompt with `Use the azure-functions skill.`
 
 These start only when asked.
 
+- `/azure-functions-doctor`
 - `Review this project for Azure Functions best practices; report only.`
 - `Is anything in <app> near end of support?`
 - `Migrate this project to the isolated worker model; save a plan first.`

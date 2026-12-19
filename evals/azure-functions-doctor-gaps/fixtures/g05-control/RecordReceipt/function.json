@@ -1,0 +1,11 @@
+{
+  "bindings": [
+    {
+      "name": "delivery",
+      "type": "rabbitMQTrigger",
+      "direction": "in",
+      "queueName": "dispatch.receipts",
+      "connectionStringSetting": "ReceiptBrokerUri"
+    }
+  ]
+}

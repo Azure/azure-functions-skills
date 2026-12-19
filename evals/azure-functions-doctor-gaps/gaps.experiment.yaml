@@ -1,0 +1,16 @@
+name: doctor-gaps
+evals:
+  - "*/eval.yaml"
+matrix:
+  model:
+    path: /defaults/model
+    values: [claude-opus-5.5, gpt-6.2-sol]
+  skills:
+    path: /environment/skills
+    values:
+      - none: []
+      - min: [arms/min/azure-functions-doctor]
+      - v2: [../../templates/skills/azure-functions-doctor, ../../templates/skills/azure-functions, ../../templates/skills/azure-functions-hosted-skills]
+baseline:
+  model: claude-opus-5.5
+  skills: none

@@ -104,6 +104,7 @@ describe('simplified distribution', () => {
     expect(frontmatter('azure-functions').description).toMatch(/^Load before writing, changing, upgrading/);
     expect(frontmatter('azure-functions').description).toContain('use azure-functions-hosted-skills');
     expect(frontmatter('azure-functions-hosted-skills')).not.toHaveProperty('disable-model-invocation');
+    expect(frontmatter('azure-functions-doctor')['disable-model-invocation']).toBe('true');
   });
 
   it.each([

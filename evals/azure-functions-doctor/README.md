@@ -74,3 +74,15 @@ arms on accuracy. The differences of one or two trials are within noise. Cost is
 difference: `v2` is about 12 seconds faster than `v1` per review. Both skill arms use
 about 1.8 times the tokens of `none`. Harder cases are needed to measure the value of
 the skill.
+
+### Final run with the slash prompt
+
+Users run the doctor by typing `/azure-functions-doctor`. Each case folder also has `slash.eval.yaml`, which repeats `eval.yaml` with that prompt. `slash.experiment.yaml` compares `v1` and `v2`, where `v2` installs only the doctor from `templates/`. `plain.experiment.yaml` runs `none` with the plain prompt. The run in December 2026 replaced two `v1` trials that ended in session errors.
+
+| Arm | Detection | No false alarm | Mean seconds | Turns | Tool calls | Tokens | Web calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `none` | 40/40 | 40/40 | 38 | 4.9 | 9.5 | 96k | 2.9 |
+| `v1` | 40/40 | 36/40 | 54 | 6.6 | 16.0 | 164k | 1.9 |
+| `v2` | 40/40 | 40/40 | 50 | 6.5 | 19.4 | 191k | 11.8 |
+
+`v1` reported the correct Service Bus connection in all four `c05-control` trials as a defect. The suite is still at its ceiling on detection. The [knowledge gaps suite](../azure-functions-doctor-gaps/README.md) covers facts that models miss.

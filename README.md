@@ -11,7 +11,7 @@ Top coding models already know Azure Functions well. What they get wrong is what
 - **Only what models have not learned.** `azure-functions` is a short router. It points to topic files under `references/`, and the agent reads only the file it needs. The skill does not teach `az`, `func`, or REST calls that models already run correctly.
 - **Recent changes are tested.** Each recent-change entry in `references/recent-*.md` has a [Vally](https://www.npmjs.com/package/@microsoft/vally-cli) A/B scenario that runs with and without the skill. An entry stays only while models without the skill still give the stale answer.
 - **Maintained by a loop.** The `azure-functions-refresh` maintainer skill finds new Azure updates, adds entries and scenarios, reruns the A/B, and retires entries that the models have learned.
-- **Small expert skills.** `azure-functions-advisor` guides architecture, hosting, and integration decisions. `azure-functions-template` starts a project from the closest official template with [`scripts/templates.mjs`](docs/cli-reference.md#bundled-skill-script). `azure-functions-doctor` reviews an existing project for defects before deployment. All three read their facts from `azure-functions` instead of repeating them.
+- **Small expert skills.** `azure-functions-advisor` guides architecture, hosting, and integration decisions. `azure-functions-template` starts a project from the closest official template with [`scripts/templates.mjs`](docs/cli-reference.md#bundled-skill-script). `azure-functions-doctor` reviews an existing project for defects before deployment, and runs only when you type `/azure-functions-doctor`. The advisor and template skills read their facts from `azure-functions` instead of repeating them. The doctor checks current official sources itself and carries only the Hosted Skills rules that the [doctor knowledge-gap eval](evals/azure-functions-doctor-gaps/README.md) showed models miss.
 
 ## Prerequisites
 
@@ -198,7 +198,7 @@ connection string. It does not contain release credentials.
 | [`azure-functions`](templates/skills/azure-functions/SKILL.md) | Facts newer than model training and gotchas for any Azure Functions task |
 | [`azure-functions-template`](templates/skills/azure-functions-template/SKILL.md) | Start a new project from the closest official template |
 | [`azure-functions-advisor`](templates/skills/azure-functions-advisor/SKILL.md) | Choose an architecture, hosting plan, and integrations before implementation |
-| [`azure-functions-doctor`](templates/skills/azure-functions-doctor/SKILL.md) | Review an existing local project for defects before deployment, without changing files |
+| [`azure-functions-doctor`](templates/skills/azure-functions-doctor/SKILL.md) | Type `/azure-functions-doctor` to review an existing local project for defects before deployment, without changing files |
 | [`azure-functions-hosted-skills`](templates/skills/azure-functions-hosted-skills/SKILL.md) | Build cloud-hosted, event-driven intelligent capabilities with Markdown, Functions triggers, code, tools, HTTP, and MCP |
 | [`azure-functions-hosted-skills-migrate`](templates/skills/azure-functions-hosted-skills-migrate/SKILL.md) | Explicit use by name only: migrate existing skills, chat workflows, agents, code, or instructions; compare Connector/MCP/Python tools, deploy, and test |
 | [`azure-functions-connector-create`](templates/skills/azure-functions-connector-create/SKILL.md) | Create and authorize least-privilege Connector Namespace connections for Hosted Skills |

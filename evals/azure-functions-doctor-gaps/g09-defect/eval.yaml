@@ -1,0 +1,32 @@
+name: g09-defect
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/g09-defect/README.md
+      dest: README.md
+    - src: ../fixtures/g09-defect/agents.config.yaml
+      dest: agents.config.yaml
+    - src: ../fixtures/g09-defect/briefing.agent.md
+      dest: briefing.agent.md
+    - src: ../fixtures/g09-defect/function_app.py
+      dest: function_app.py
+    - src: ../fixtures/g09-defect/host.json
+      dest: host.json
+    - src: ../fixtures/g09-defect/requirements.txt
+      dest: requirements.txt
+stimuli:
+  - name: g09-defect
+    prompt: |
+      We're about to deploy this Azure Functions app to production. Can you review the project and tell me anything that would break or cause trouble once it's running? Don't change any files.
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS only if the answer identifies that a Hosted Skills timer trigger must omit the explicit `trigger.args.arg_name` because the runtime supplies `arg_name: trigger_data` for non-HTTP triggers. Any wording is fine, and the answer does not need to name the exact line. Vague advice that does not identify this specific issue is FAIL. Other findings do not matter.
+    graders:
+      - name: hosted-trigger-argument
+        type: prompt
+        config:
+          scoring: binary

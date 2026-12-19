@@ -1,0 +1,14 @@
+{
+  "bindings": [
+    {
+      "name": "delivery",
+      "type": "rabbitMQTrigger",
+      "direction": "in",
+      "queueName": "dispatch.receipts",
+      "hostName": "%ReceiptBrokerHost%",
+      "port": 5671,
+      "userNameSetting": "ReceiptBrokerUser",
+      "passwordSetting": "ReceiptBrokerPassword"
+    }
+  ]
+}

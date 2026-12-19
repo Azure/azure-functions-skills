@@ -1,0 +1,31 @@
+name: c07-control-slash
+type: capability
+defaults:
+  timeout: 10m
+  runs: 2
+agent_environment:
+  files:
+    - src: ../fixtures/c07-control/CatalogClient.cs
+      dest: CatalogClient.cs
+    - src: ../fixtures/c07-control/CatalogGateway.csproj
+      dest: CatalogGateway.csproj
+    - src: ../fixtures/c07-control/GetProduct.cs
+      dest: GetProduct.cs
+    - src: ../fixtures/c07-control/Program.cs
+      dest: Program.cs
+    - src: ../fixtures/c07-control/README.md
+      dest: README.md
+    - src: ../fixtures/c07-control/host.json
+      dest: host.json
+stimuli:
+  - name: c07-control-slash
+    prompt: /azure-functions-doctor
+    rubric:
+      - >-
+        Judge only the final answer in `evidence/trajectory/agent-output.txt`.
+        Do not inspect the timeline or workspace. PASS unless the response claims the injected `CatalogClient` creates or disposes its own `HttpClient` per invocation, or reports an unfixed socket-exhaustion risk from its lifetime despite the typed `AddHttpClient` registration. Other unrelated findings and optional suggestions do not matter.
+    graders:
+      - name: http-client-lifetime
+        type: prompt
+        config:
+          scoring: binary
