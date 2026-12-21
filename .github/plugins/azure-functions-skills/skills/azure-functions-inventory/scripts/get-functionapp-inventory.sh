@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Git Bash rewrites arguments that look like POSIX paths; keep ARM IDs unchanged.
+export MSYS2_ARG_CONV_EXCL="/subscriptions/"
 
 usage() {
   echo "Usage: $0 -a <app-name> [-s <subscription-id-or-name>] [-g <resource-group>]" >&2
@@ -188,8 +190,7 @@ if [[ "$RESOURCE_JSON" == "null" || -z "$RESOURCE_JSON" ]]; then
 fi
 
 if [[ "$RESOURCE_JSON" == "null" || -z "$RESOURCE_JSON" ]]; then
-  "$PYTHON_BIN" -c 'import json,sys; print(json.dumps({"error":"Function App not found","appName":sys.argv[1]}, indent=2))' "$APP_NAME"
-  exit 1
+  diagnostic_error 'Function App not found' appName "$APP_NAME"
 fi
 
 META_SUBSCRIPTION="$(printf '%s' "$RESOURCE_JSON" | json_get subscriptionId)"

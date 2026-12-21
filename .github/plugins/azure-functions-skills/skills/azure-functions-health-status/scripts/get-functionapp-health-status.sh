@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Git Bash rewrites arguments that look like POSIX paths; keep ARM IDs unchanged.
+export MSYS2_ARG_CONV_EXCL="/subscriptions/"
 
 usage() {
   echo "Usage: $0 -a <app-name> [-s <subscription-id-or-name>] [-g <resource-group>] [-H <hours>]" >&2
@@ -218,8 +220,7 @@ if [[ "$RESOURCE_JSON" == "null" || -z "$RESOURCE_JSON" ]]; then
 fi
 
 if [[ "$RESOURCE_JSON" == "null" || -z "$RESOURCE_JSON" ]]; then
-  "$PYTHON_BIN" -c 'import json,sys; print(json.dumps({"error":"Function App not found","appName":sys.argv[1]}, indent=2))' "$APP_NAME"
-  exit 1
+  diagnostic_error 'Function App not found' appName "$APP_NAME"
 fi
 
 META_SUBSCRIPTION="$(printf '%s' "$RESOURCE_JSON" | json_get subscriptionId)"
@@ -288,7 +289,7 @@ FUNCS_JSON="$(az_json functionapp function list "${RG_ARGS[@]}" -n "$APP_NAME")"
 METRICS_JSON="$(az_json monitor metrics list --resource "$RESOURCE_ID" --metric "InstanceCount,CpuPercentage,AverageMemoryWorkingSet,OnDemandFunctionExecutionCount,OnDemandFunctionExecutionUnits,AlwaysReadyFunctionExecutionCount,AlwaysReadyFunctionExecutionUnits,AlwaysReadyUnits" --interval PT1H --aggregation Average Total)"
 ACTIVITY_JSON="$(az_json monitor activity-log list --resource-id "$RESOURCE_ID" --offset "${HOURS}h" --max-events 20)"
 
-AI_RESOURCE_ID="$(printf '%s' "$SITE_JSON" | "$PYTHON_BIN" -c 'import json,sys; s=json.load(sys.stdin); print((s.get("tags") or {}).get("hidden-link: /app-insights-resource-id") or "")')"
+AI_RESOURCE_ID="$(printf '%s' "$SITE_JSON" | "$PYTHON_BIN" -c 'import json,sys; s=json.load(sys.stdin); print((s.get("tags") or {}).get("hidden-link: /app-insights-resource-id") or "")' 2>/dev/null || true)"
 WORKSPACE_RESOURCE_ID=""
 WORKSPACE_CUSTOMER_ID=""
 if [[ -n "$AI_RESOURCE_ID" ]]; then

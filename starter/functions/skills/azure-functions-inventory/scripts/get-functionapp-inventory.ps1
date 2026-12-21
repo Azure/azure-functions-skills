@@ -72,6 +72,11 @@ function ConvertTo-KqlStringLiteral {
     return "'$escaped'"
 }
 
+function Write-DiagnosticError([string] $Message, [string] $Key, $Value) {
+    [pscustomobject]@{ error = $Message; $Key = $Value } | ConvertTo-Json -Depth 5
+    exit 1
+}
+
 function Invoke-AzJson([string[]] $Arguments) {
     Get-Command az -ErrorAction Stop | Out-Null
     $out = & az @Arguments -o json 2>$null
@@ -101,27 +106,22 @@ function Redact-Setting([string] $name, $value) {
 }
 
 if (-not (Test-FunctionAppName $AppName)) {
-    [pscustomobject]@{ error = 'Invalid Function App name'; appName = $AppName } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Invalid Function App name' appName $AppName
 }
 if ($ResourceGroup -and -not (Test-ResourceGroupName $ResourceGroup)) {
-    [pscustomobject]@{ error = 'Invalid resource group name'; resourceGroup = $ResourceGroup } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Invalid resource group name' resourceGroup $ResourceGroup
 }
 if ($SubscriptionId -and -not (Test-SubscriptionInput $SubscriptionId)) {
-    [pscustomobject]@{ error = 'Invalid Azure subscription input'; subscriptionId = $SubscriptionId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Invalid Azure subscription input' subscriptionId $SubscriptionId
 }
 if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
-    [pscustomobject]@{ error = 'Azure CLI (az) is required'; appName = $AppName } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Azure CLI (az) is required' appName $AppName
 }
 
 if ($SubscriptionId) {
     $subscriptionExitCode = Set-AzSubscription "$SubscriptionId"
     if ($subscriptionExitCode -ne 0) {
-        [pscustomobject]@{ error = 'Unable to select Azure subscription'; subscriptionId = $SubscriptionId } | ConvertTo-Json -Depth 5
-        exit 1
+        Write-DiagnosticError 'Unable to select Azure subscription' subscriptionId $SubscriptionId
     }
 }
 
@@ -142,56 +142,46 @@ if (-not $resource -and $SubscriptionId) {
 }
 
 if (-not $resource) {
-    [pscustomobject]@{ error = 'Function App not found'; appName = $AppName } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Function App not found' appName $AppName
 }
 
 [string] $ResourceId = $resource.id
 if (-not (Test-ArmResourceId $ResourceId 'Microsoft.Web' 'sites')) {
-    [pscustomobject]@{ error = 'Invalid ARM resource ID'; resourceId = $ResourceId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Invalid ARM resource ID' resourceId $ResourceId
 }
 $idSegments = $ResourceId.Substring(1).Split('/')
 if ((Get-FunctionAppNameKey $idSegments[7]) -ine (Get-FunctionAppNameKey $AppName)) {
-    [pscustomobject]@{ error = 'ARM resource ID does not match the requested Function App'; resourceId = $ResourceId; appName = $AppName } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'ARM resource ID does not match the requested Function App' resourceId $ResourceId
 }
 if ((Test-ArmGuid $SubscriptionId) -and $SubscriptionId -ine $idSegments[1]) {
-    [pscustomobject]@{ error = 'ARM subscription ID does not match resource ID'; subscriptionId = $SubscriptionId; resourceId = $ResourceId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'ARM subscription ID does not match resource ID' subscriptionId $SubscriptionId
 }
 if ($resource.subscriptionId) {
     if (-not (Test-ArmGuid $resource.subscriptionId)) {
-        [pscustomobject]@{ error = 'Invalid ARM subscription ID'; subscriptionId = $resource.subscriptionId } | ConvertTo-Json -Depth 5
-        exit 1
+        Write-DiagnosticError 'Invalid ARM subscription ID' subscriptionId $resource.subscriptionId
     }
     if ($resource.subscriptionId -ine $idSegments[1]) {
-        [pscustomobject]@{ error = 'ARM subscription ID does not match resource ID'; subscriptionId = $resource.subscriptionId; resourceId = $ResourceId } | ConvertTo-Json -Depth 5
-        exit 1
+        Write-DiagnosticError 'ARM subscription ID does not match resource ID' subscriptionId $resource.subscriptionId
     }
     $SubscriptionId = $resource.subscriptionId
 }
 elseif (-not $SubscriptionId) { $SubscriptionId = $idSegments[1] }
 if ($resource.resourceGroup) {
     if (-not (Test-ResourceGroupName $resource.resourceGroup)) {
-        [pscustomobject]@{ error = 'Invalid resource group name'; resourceGroup = $resource.resourceGroup } | ConvertTo-Json -Depth 5
-        exit 1
+        Write-DiagnosticError 'Invalid resource group name' resourceGroup $resource.resourceGroup
     }
     if ($resource.resourceGroup -ine $idSegments[3]) {
-        [pscustomobject]@{ error = 'ARM resource group does not match resource ID'; resourceGroup = $resource.resourceGroup; resourceId = $ResourceId } | ConvertTo-Json -Depth 5
-        exit 1
+        Write-DiagnosticError 'ARM resource group does not match resource ID' resourceGroup $resource.resourceGroup
     }
     $ResourceGroup = $resource.resourceGroup
 }
 elseif (-not $ResourceGroup) { $ResourceGroup = $idSegments[3] }
 if ($ResourceGroup -ine $idSegments[3]) {
-    [pscustomobject]@{ error = 'ARM resource group does not match resource ID'; resourceGroup = $ResourceGroup; resourceId = $ResourceId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'ARM resource group does not match resource ID' resourceGroup $ResourceGroup
 }
 $subscriptionExitCode = Set-AzSubscription $SubscriptionId
 if ($subscriptionExitCode -ne 0) {
-    [pscustomobject]@{ error = 'Unable to select Azure subscription'; subscriptionId = $SubscriptionId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Unable to select Azure subscription' subscriptionId $SubscriptionId
 }
 $resourceGroupArgs = @('-g', "$ResourceGroup")
 if ($ResourceGroup -and $ResourceGroup.StartsWith('-')) { $resourceGroupArgs = @("--resource-group=$ResourceGroup") }
@@ -203,8 +193,7 @@ if (-not $site) { $site = Invoke-AzJson (@('functionapp', 'show') + $resourceGro
 [string] $planId = $site.properties.serverFarmId
 if (-not $planId) { $planId = $site.serverFarmId }
 if ($planId -and -not (Test-ArmResourceId $planId 'Microsoft.Web' 'serverfarms')) {
-    [pscustomobject]@{ error = 'Invalid ARM plan ID'; planId = $planId } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Invalid ARM plan ID' planId $planId
 }
 $plan = if ($planId) {
     $planUrl = Get-ArmRestUrl "$planId" '?api-version=2023-12-01'

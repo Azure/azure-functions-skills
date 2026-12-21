@@ -10,7 +10,7 @@ const FIXTURE = join(ROOT, 'tests', 'fixtures', 'diagnostic-cli', 'arguments.ps1
 const POWERSHELL = process.env.PWSH ?? 'pwsh';
 const POWER_SHELL_AVAILABLE = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']).status === 0;
 const BASH = process.env.BASH ?? 'bash';
-const BASH_AVAILABLE = spawnSync(BASH, ['--version']).status === 0;
+const BASH_AVAILABLE = process.platform !== 'win32' && spawnSync(BASH, ['--version']).status === 0;
 const PYTHON = process.env.PYTHON_BIN ?? 'python3';
 const PYTHON_PATH = spawnSync(PYTHON, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim() || PYTHON;
 const SCRIPTS = [
