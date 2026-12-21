@@ -233,24 +233,29 @@ describe('diagnostic CLI arguments', () => {
     }
   });
 
+  const AI_BASE = '/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg_(qa).eu-01/providers/Microsoft.Insights/components/';
+  const AI_NAMES: [string, boolean][] = [['ai+qa', true], ['ai[qa]', true], ['ai%qa', false], ['ai-qa.', false]];
+
+  it.skipIf(!POWER_SHELL_AVAILABLE).each(AI_NAMES)('checks Application Insights name %s in health', (name, valid) => {
+    const [skill, file] = SCRIPTS[1];
+    const result = run(skill, file, { AiIdOverride: AI_BASE + name });
+    expect(result.exitCode).toBe(valid ? 0 : 1);
+    expect(result.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(AI_BASE + name))).toBe(valid);
+  });
+
+  it.skipIf(!BASH_AVAILABLE).each(AI_NAMES)('checks Application Insights name %s in Bash health', (name, valid) => {
+    const [skill, file] = SCRIPTS[1];
+    const result = runBash(skill, file, ['-a', 'sample-app'], { MOCK_AI_ID: AI_BASE + name });
+    expect(result.exitCode).toBe(valid ? 0 : 1);
+    expect(result.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(AI_BASE + name))).toBe(valid);
+  });
+
   it.skipIf(!POWER_SHELL_AVAILABLE)('checks optional ARM IDs and the workspace customer ID in health', () => {
     const [skill, file] = SCRIPTS[1];
     const invalidAi = run(skill, file, { AiIdOverride: 'invalid-ai' });
     expect(invalidAi.exitCode).toBe(1);
     expect(JSON.parse(invalidAi.output)).toMatchObject({ error: 'Invalid ARM Application Insights ID' });
     expect(invalidAi.calls.some(([command, action]) => command === 'resource' && action === 'show')).toBe(false);
-
-    const aiBase = `/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg_(qa).eu-01/providers/Microsoft.Insights/components/`;
-    for (const name of ['ai+qa', 'ai[qa]']) {
-      const valid = run(skill, file, { AiIdOverride: aiBase + name });
-      expect(valid.exitCode).toBe(0);
-      expect(valid.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(aiBase + name))).toBe(true);
-    }
-    for (const name of ['ai%qa', 'ai-qa.']) {
-      const rejected = run(skill, file, { AiIdOverride: aiBase + name });
-      expect(rejected.exitCode).toBe(1);
-      expect(JSON.parse(rejected.output)).toMatchObject({ error: 'Invalid ARM Application Insights ID' });
-    }
 
     const invalidWorkspace = run(skill, file, { WorkspaceIdOverride: 'invalid-workspace' });
     expect(invalidWorkspace.exitCode).toBe(1);
@@ -400,18 +405,6 @@ describe('diagnostic CLI arguments', () => {
     expect(invalidAi.exitCode).toBe(1);
     expect(JSON.parse(invalidAi.output)).toMatchObject({ error: 'Invalid ARM Application Insights ID' });
     expect(invalidAi.calls.some(([command, action]) => command === 'resource' && action === 'show')).toBe(false);
-
-    const aiBase = `/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg_(qa).eu-01/providers/Microsoft.Insights/components/`;
-    for (const name of ['ai+qa', 'ai[qa]']) {
-      const valid = runBash(skill, file, ['-a', 'sample-app'], { MOCK_AI_ID: aiBase + name });
-      expect(valid.exitCode).toBe(0);
-      expect(valid.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(aiBase + name))).toBe(true);
-    }
-    for (const name of ['ai%qa', 'ai-qa.']) {
-      const rejected = runBash(skill, file, ['-a', 'sample-app'], { MOCK_AI_ID: aiBase + name });
-      expect(rejected.exitCode).toBe(1);
-      expect(JSON.parse(rejected.output)).toMatchObject({ error: 'Invalid ARM Application Insights ID' });
-    }
 
     const invalidWorkspace = runBash(skill, file, ['-a', 'sample-app'], { MOCK_WORKSPACE_ID: 'invalid-workspace' });
     expect(invalidWorkspace.exitCode).toBe(1);
