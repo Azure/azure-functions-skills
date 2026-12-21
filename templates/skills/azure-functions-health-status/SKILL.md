@@ -32,7 +32,7 @@ If subscription or resource group is unknown, discover them with Resource Graph.
    - Add `-Hours <n>` when the user requests a specific time window.
    - For Bash, use `-s <sub>`, `-g <resource-group>`, and/or `-H <hours>` when known.
    - Bash script requires Azure CLI plus a working `python3` or `python` executable for JSON shaping.
-   - The bundled scripts validate Function App names, resource group names, and ARM identifiers before use. Invalid input or a subscription that cannot be selected returns a JSON error and exits nonzero; optional diagnostic data remains unavailable when Azure CLI cannot return it.
+   - The bundled scripts validate Function App names, resource group names, and ARM identifiers before use. Values that fail validation, or a subscription that cannot be selected, return a JSON error and exit nonzero; optional diagnostic data remains unavailable when Azure CLI cannot return it.
 3. If bundled script execution is unavailable, use `references/health-status-commands-and-kql.md`.
 4. Report health findings and action items; avoid dumping raw logs unless requested.
 

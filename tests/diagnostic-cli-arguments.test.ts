@@ -3,6 +3,7 @@ import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createTempDir, removeDir } from './helpers/fs.js';
+import { minimalPath } from './helpers/starter.js';
 
 const ROOT = join(import.meta.dirname, '..');
 const FIXTURE = join(ROOT, 'tests', 'fixtures', 'diagnostic-cli', 'arguments.ps1');
@@ -10,7 +11,6 @@ const POWERSHELL = process.env.PWSH ?? 'pwsh';
 const POWER_SHELL_AVAILABLE = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.ToString()']).status === 0;
 const BASH = process.env.BASH ?? 'bash';
 const BASH_AVAILABLE = spawnSync(BASH, ['--version']).status === 0;
-const BASH_PATH = spawnSync(BASH, ['-c', 'command -v bash'], { encoding: 'utf8' }).stdout?.trim() || BASH;
 const PYTHON = process.env.PYTHON_BIN ?? 'python3';
 const PYTHON_PATH = spawnSync(PYTHON, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout?.trim() || PYTHON;
 const SCRIPTS = [
@@ -37,7 +37,6 @@ function run(skill: string, file: string, options: Record<string, string> = {}):
   const result = spawnSync(POWERSHELL, args, {
     cwd: ROOT,
     encoding: 'utf8',
-    env: { ...process.env, TEMP: ROOT, TMPDIR: ROOT },
   });
   const marker = 'DIAGNOSTIC_RESULT=';
   const line = result.stdout.split('\n').find((value) => value.startsWith(marker));
@@ -65,13 +64,13 @@ function runBash(skill: string, file: string, args: string[] = [], overrides: Re
     }
     writeFileSync(calls, '');
     writeFileSync(bodies, '');
-    const result = spawnSync(mock ? BASH : BASH_PATH, [scriptPath(skill, file.replace('.ps1', '.sh')), ...args], {
+    const result = spawnSync(BASH, [scriptPath(skill, file.replace('.ps1', '.sh')), ...args], {
       cwd: ROOT,
       encoding: 'utf8',
       env: {
         ...process.env,
-        PATH: mock ? `${temp}${delimiter}${process.env.PATH ?? ''}` : temp,
-        PYTHON_BIN: mock ? PYTHON : PYTHON_PATH,
+        PATH: mock ? `${temp}${delimiter}${process.env.PATH ?? ''}` : minimalPath('sh'),
+        PYTHON_BIN: PYTHON_PATH,
         DIAGNOSTIC_CALLS: calls,
         DIAGNOSTIC_BODIES: bodies,
         ...overrides,
