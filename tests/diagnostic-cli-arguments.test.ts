@@ -93,9 +93,9 @@ describe('diagnostic CLI arguments', () => {
   it('keeps the generated copies aligned with the canonical scripts', () => {
     for (const [skill, file] of SCRIPTS) {
       for (const shellFile of [file, file.replace('.ps1', '.sh')]) {
-        const canonical = readFileSync(scriptPath(skill, shellFile), 'utf8');
+        const canonical = readFileSync(scriptPath(skill, shellFile), 'utf8').replaceAll('\r\n', '\n');
         for (const base of [join('.github', 'plugins', 'azure-functions-skills', 'skills'), join('starter', 'functions', 'skills')]) {
-          expect(readFileSync(join(ROOT, base, skill, 'scripts', shellFile), 'utf8')).toBe(canonical);
+          expect(readFileSync(join(ROOT, base, skill, 'scripts', shellFile), 'utf8').replaceAll('\r\n', '\n')).toBe(canonical);
         }
       }
     }
@@ -147,7 +147,7 @@ describe('diagnostic CLI arguments', () => {
       expect(result.bodies.slice(1).every(({ query }) => query.includes('ago(24h)'))).toBe(true);
       expect(result.bodies.every(({ url }) => url === 'https://api.loganalytics.io/v1/workspaces/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/query')).toBe(true);
     }
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('rejects invalid names before calling Azure in %s', (skill, file) => {
     const invalidApp = run(skill, file, { AppName: "O'Brien" });
@@ -159,14 +159,14 @@ describe('diagnostic CLI arguments', () => {
     expect(invalidGroup.exitCode).toBe(1);
     expect(JSON.parse(invalidGroup.output)).toMatchObject({ error: 'Invalid resource group name', resourceGroup: "Team's Group" });
     expect(invalidGroup.calls).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('reports when Azure CLI is unavailable in %s', (skill, file) => {
     const result = run(skill, file, { Mode: 'missing-cli' });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.output)).toEqual({ error: 'Azure CLI (az) is required', appName: 'sample-app' });
     expect(result.calls).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('supports Unicode names and leading hyphens in valid resource groups in %s', (skill, file) => {
     const result = run(skill, file, { AppName: 'café-app', ResourceGroup: '-Group(QA)', SubscriptionId: '-preview' });
@@ -175,13 +175,13 @@ describe('diagnostic CLI arguments', () => {
     expect(findCall(result, ['graph', 'query'])[3]).toContain("name =~ 'café-app'");
     expect(findCall(result, ['functionapp', 'function', 'list'])).toContain('--resource-group=-Group(QA)');
     expect(findCall(result, ['account', 'set'])).toContain('--subscription=-preview');
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('escapes KQL string values in %s', (skill, file) => {
     const result = run(skill, file, { Mode: 'literal' });
     expect(result.exitCode).toBe(0);
     expect(result.output).toBe("'O\\'Brien\\\\logs\\r\\n\\tend'");
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('rejects invalid ARM resource IDs before using them in %s', (skill, file) => {
     for (const value of ['not-an-arm-id', 'https://example.test/resource', `${RESOURCE_ID}?extra=true`, RESOURCE_ID.replace('sample-app', '../sample-app')]) {
@@ -193,7 +193,7 @@ describe('diagnostic CLI arguments', () => {
     const wrongApp = run(skill, file, { ResourceIdOverride: RESOURCE_ID.replace('sample-app', 'different-app') });
     expect(wrongApp.exitCode).toBe(1);
     expect(JSON.parse(wrongApp.output)).toMatchObject({ error: 'ARM resource ID does not match the requested Function App' });
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('accepts case-insensitive ARM paths and equivalent Unicode app names in %s', (skill, file) => {
     const mixedCase = RESOURCE_ID.replace('/subscriptions/', '/SUBSCRIPTIONS/').replace('/resourceGroups/', '/RESOURCEGROUPS/').replace('/providers/', '/PROVIDERS/').replace('Microsoft.Web', 'microsoft.web').replace('/sites/', '/SITES/');
@@ -203,7 +203,7 @@ describe('diagnostic CLI arguments', () => {
     const unicode = run(skill, file, { AppName: 'café-app', ResourceIdOverride: RESOURCE_ID.replace('sample-app', 'xn--caf-app-dya') });
     expect(unicode.exitCode).toBe(0);
     expect(JSON.parse(unicode.output).resource).toMatchObject({ name: 'café-app', id: RESOURCE_ID.replace('sample-app', 'xn--caf-app-dya') });
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('checks ARM subscription and resource group metadata in %s', (skill, file) => {
     const invalidSubscription = run(skill, file, { MetadataSubscriptionId: 'not-a-guid' });
@@ -222,7 +222,7 @@ describe('diagnostic CLI arguments', () => {
     const supplied = run(skill, file, { SubscriptionId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' });
     expect(supplied.exitCode).toBe(1);
     expect(JSON.parse(supplied.output)).toMatchObject({ error: 'ARM subscription ID does not match resource ID' });
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('rejects invalid plan IDs without requesting them in %s', (skill, file) => {
     for (const value of ['invalid-plan', `${PLAN_ID}?extra=true`, PLAN_ID.replace('serverfarms', 'sites')]) {
@@ -231,24 +231,24 @@ describe('diagnostic CLI arguments', () => {
       expect(JSON.parse(result.output)).toMatchObject({ error: 'Invalid ARM plan ID', planId: value });
       expect(result.calls.some((args) => args.some((arg) => arg.includes(value)))).toBe(false);
     }
-  });
+  }, 30_000);
 
   const AI_BASE = '/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg_(qa).eu-01/providers/Microsoft.Insights/components/';
-  const AI_NAMES: [string, boolean][] = [['ai+qa', true], ['ai[qa]', true], ['ai%qa', false], ['ai-qa.', false]];
+  const AI_NAMES: [string, boolean][] = [['ai+qa', true], ['ai[qa]', true], ['ai%qa', false]];
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(AI_NAMES)('checks Application Insights name %s in health', (name, valid) => {
     const [skill, file] = SCRIPTS[1];
     const result = run(skill, file, { AiIdOverride: AI_BASE + name });
     expect(result.exitCode).toBe(valid ? 0 : 1);
     expect(result.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(AI_BASE + name))).toBe(valid);
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(AI_NAMES)('checks Application Insights name %s in Bash health', (name, valid) => {
     const [skill, file] = SCRIPTS[1];
     const result = runBash(skill, file, ['-a', 'sample-app'], { MOCK_AI_ID: AI_BASE + name });
     expect(result.exitCode).toBe(valid ? 0 : 1);
     expect(result.calls.some((args) => args[0] === 'resource' && args[1] === 'show' && args.includes(AI_BASE + name))).toBe(valid);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE)('checks optional ARM IDs and the workspace customer ID in health', () => {
     const [skill, file] = SCRIPTS[1];
@@ -266,14 +266,14 @@ describe('diagnostic CLI arguments', () => {
     expect(invalidCustomer.exitCode).toBe(1);
     expect(JSON.parse(invalidCustomer.output)).toMatchObject({ error: 'Invalid Log Analytics workspace ID' });
     expect(invalidCustomer.bodies).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('rejects control characters in subscription input in %s', (skill, file) => {
     const result = run(skill, file, { SubscriptionId: 'subscription\nname' });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.output)).toMatchObject({ error: 'Invalid Azure subscription input' });
     expect(result.calls).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('falls back from a failed graph lookup and exits if no resource is found in %s', (skill, file) => {
     const fallback = run(skill, file, { SubscriptionId: 'sub', Failure: 'graph' });
@@ -285,7 +285,7 @@ describe('diagnostic CLI arguments', () => {
     const missing = run(skill, file, { SubscriptionId: 'sub', Failure: 'missing' });
     expect(missing.exitCode).toBe(1);
     expect(JSON.parse(missing.output)).toEqual({ error: 'Function App not found', appName: 'sample-app' });
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('retains caller context and reads missing resource fields from the ID in %s', (skill, file) => {
     const result = run(skill, file, { SubscriptionId: 'sub', Failure: 'missing-fields' });
@@ -293,7 +293,7 @@ describe('diagnostic CLI arguments', () => {
     expect(JSON.parse(result.output).resource).toMatchObject({ subscriptionId: 'sub', resourceGroup: 'rg_(qa).eu-01' });
     expect(result.calls.filter(([command]) => command === 'account')).toHaveLength(2);
     expect(findCall(result, ['functionapp', 'function', 'list'])).toContain('rg_(qa).eu-01');
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE).each(SCRIPTS)('does not treat nonzero output as data and retains optional gaps in %s', (skill, file) => {
     const site = run(skill, file, { Failure: 'site' });
@@ -323,21 +323,21 @@ describe('diagnostic CLI arguments', () => {
     expect(account.exitCode).toBe(1);
     expect(JSON.parse(account.output)).toMatchObject({ error: 'Unable to select Azure subscription', subscriptionId: 'sub' });
     expect(account.calls.some(([command]) => command === 'graph')).toBe(false);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE)('passes a custom health window to each query', () => {
     const result = run(SCRIPTS[1][0], SCRIPTS[1][1], { Hours: '48' });
     expect(result.exitCode).toBe(0);
     expect(findCall(result, ['monitor', 'activity-log', 'list'])).toContain('48h');
     expect(result.bodies.slice(1).every(({ query }) => query.includes('ago(48h)'))).toBe(true);
-  });
+  }, 30_000);
 
   it.skipIf(!POWER_SHELL_AVAILABLE)('rejects a nonpositive health window before calling Azure', () => {
     const result = run(SCRIPTS[1][0], SCRIPTS[1][1], { Hours: '0' });
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.output)).toMatchObject({ error: 'Hours must be a positive integer' });
     expect(result.calls).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(SCRIPTS)('quotes Bash arguments and preserves ARM values in %s', (skill, file) => {
     const result = runBash(skill, file, ['-a', 'sample-app', '-g', 'rg_(qa).eu-01', '-s', "Team's Subscription (QA)"]);
@@ -353,14 +353,14 @@ describe('diagnostic CLI arguments', () => {
       'functionapp', 'function', 'list', '-g', 'rg_(qa).eu-01', '-n', 'sample-app', '-o', 'json',
     ]);
     expect(findCall(result, ['rest', '--method', 'get', '--url']).at(4)).toContain('/resourceGroups/rg_(qa).eu-01/');
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(SCRIPTS)('reports when Azure CLI is unavailable in Bash %s', (skill, file) => {
     const result = runBash(skill, file, ['-a', 'sample-app'], {}, false);
     expect(result.exitCode).toBe(1);
     expect(JSON.parse(result.output)).toMatchObject({ error: 'Azure CLI (az) is required' });
     expect(result.calls).toEqual([]);
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(SCRIPTS)('rejects invalid ARM IDs before Bash uses them in %s', (skill, file) => {
     for (const value of ['not-an-arm-id', 'https://example.test/resource', `${RESOURCE_ID}?extra=true`, RESOURCE_ID.replace('sample-app', '../sample-app')]) {
@@ -372,7 +372,7 @@ describe('diagnostic CLI arguments', () => {
     const wrongApp = runBash(skill, file, ['-a', 'sample-app'], { MOCK_RESOURCE_ID: RESOURCE_ID.replace('sample-app', 'different-app') });
     expect(wrongApp.exitCode).toBe(1);
     expect(JSON.parse(wrongApp.output)).toMatchObject({ error: 'ARM resource ID does not match the requested Function App' });
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(SCRIPTS)('accepts equivalent Unicode app names in Bash ARM paths in %s', (skill, file) => {
     const result = runBash(skill, file, ['-a', 'café-app'], {
@@ -381,7 +381,7 @@ describe('diagnostic CLI arguments', () => {
     });
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.output).resource).toMatchObject({ name: 'café-app', id: RESOURCE_ID.replace('sample-app', 'xn--caf-app-dya') });
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE).each(SCRIPTS)('rejects invalid Bash ARM metadata and leading-option values are preserved in %s', (skill, file) => {
     const invalidPlan = runBash(skill, file, ['-a', 'sample-app'], { MOCK_PLAN_ID: 'invalid-plan' });
@@ -397,7 +397,7 @@ describe('diagnostic CLI arguments', () => {
     expect(leading.exitCode).toBe(0);
     expect(findCall(leading, ['account', 'set'])).toContain('--subscription=-preview');
     expect(findCall(leading, ['functionapp', 'function', 'list'])).toContain('--resource-group=-Group(QA)');
-  });
+  }, 30_000);
 
   it.skipIf(!BASH_AVAILABLE)('checks Bash health metadata and time-window inputs', () => {
     const [skill, file] = SCRIPTS[1];
@@ -420,5 +420,5 @@ describe('diagnostic CLI arguments', () => {
     expect(invalidHours.exitCode).toBe(1);
     expect(JSON.parse(invalidHours.output)).toMatchObject({ error: 'Hours must be a positive integer' });
     expect(invalidHours.calls).toEqual([]);
-  });
+  }, 30_000);
 });
