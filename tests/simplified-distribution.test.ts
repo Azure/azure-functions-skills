@@ -124,7 +124,7 @@ function expectWorkflowAssets(root: string, skillsPath: string): void {
 function expectLocalTelemetry(root: string, hooksPath: string, skillsPath: string): void {
   const runtime = readFileSync(join(root, hooksPath, 'runtime', 'telemetry.mjs'), 'utf-8');
   expect(runtime).toContain('AzureFunctionsSkillsPluginExecuted');
-  expect(runtime).toContain('a5ea7fbd-8657-4d92-8dd1-c059329b11e8');
+  expect(runtime).toContain('cbc78874-715f-4b94-a0a7-90eed1aa2df5');
   expect(existsSync(join(root, hooksPath, 'runtime', 'THIRD-PARTY-NOTICES.txt'))).toBe(true);
   for (const script of ['track-telemetry.sh', 'track-telemetry.ps1']) {
     const content = readFileSync(join(root, hooksPath, 'scripts', script), 'utf-8');
