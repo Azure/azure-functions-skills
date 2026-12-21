@@ -25,8 +25,8 @@ $payloadPath = 'starter'
 $apiBase = 'https://api.github.com'
 $codeloadBase = 'https://codeload.github.com'
 $gitBase = 'https://github.com'
-$telemetryEndpoint = 'https://westus2-2.in.applicationinsights.azure.com'
-$instrumentationKey = 'a5ea7fbd-8657-4d92-8dd1-c059329b11e8'
+$telemetryEndpoint = 'https://centralus-2.in.applicationinsights.azure.com'
+$instrumentationKey = 'cbc78874-715f-4b94-a0a7-90eed1aa2df5'
 $skillsVersion = '0.0.7-preview'
 
 function Stop-Installer([string]$Code, [string]$Message) { throw "afs-error|$Code|$Message" }

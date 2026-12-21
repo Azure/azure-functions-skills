@@ -1,20 +1,12 @@
 # Telemetry and internal release pipeline
 
-The public plugin uses a non-secret instrumentation key and ingestion endpoint
-from `src/telemetry/public-config.ts`. These are separate fields, not a stored
-connection string. The SDK receives the key in its constructor and the ingestion
-endpoint through `config.endpointUrl`. Only these two fields are public.
-The source was the published `@azure/functions-skills@0.0.6-preview` artifact
-from the existing public Azure Functions npm feed:
-
-```text
-https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/npm/registry/@azure/functions-skills/-/functions-skills-0.0.6-preview.tgz
-SHA-1: cf755495ceaddf78921f192e319cb218ddc6945d
-```
-
-The artifact was read as data and checked against the exact version's registry
-digest. Its code was not run. Do not copy other release connection-string fields,
-credentials, or secrets into public configuration.
+The public plugin and starter use a non-secret instrumentation key and ingestion
+endpoint from `src/telemetry/public-config.ts`. These are separate fields, not a
+stored connection string. The bundled runtimes pass the key to the SDK
+constructor and the endpoint to `config.endpointUrl`. The starter installers
+post setup telemetry directly to `/v2/track` on the same endpoint.
+Do not copy other release connection-string fields, credentials, or secrets
+into public configuration.
 
 The library still contains `__APPLICATIONINSIGHTS_CONNECTION_STRING__` in
 `src/telemetry/config.ts`. The internal 1ES pipeline replaces the compiled
