@@ -5,6 +5,13 @@ param(
     [string] $ResourceGroup = '',
     [string] $SubscriptionId = '',
     [string] $Failure = '',
+    [string] $ResourceIdOverride = '',
+    [string] $PlanIdOverride = '',
+    [string] $AiIdOverride = '',
+    [string] $WorkspaceIdOverride = '',
+    [string] $CustomerIdOverride = '',
+    [string] $MetadataSubscriptionId = '',
+    [string] $MetadataResourceGroup = '',
     [int] $Hours = 24
 )
 
@@ -54,6 +61,14 @@ function global:az {
     $planId = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/$resourceGroup/providers/Microsoft.Web/serverfarms/plan-qa"
     $aiId = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/$resourceGroup/providers/Microsoft.Insights/components/ai-qa"
     $workspaceId = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/$resourceGroup/providers/Microsoft.OperationalInsights/workspaces/logs-qa"
+    $customerId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    if ($ResourceIdOverride) { $resource.id = $ResourceIdOverride }
+    if ($PlanIdOverride) { $planId = $PlanIdOverride }
+    if ($AiIdOverride) { $aiId = $AiIdOverride }
+    if ($WorkspaceIdOverride) { $workspaceId = $WorkspaceIdOverride }
+    if ($CustomerIdOverride) { $customerId = $CustomerIdOverride }
+    if ($MetadataSubscriptionId) { $resource.subscriptionId = $MetadataSubscriptionId }
+    if ($MetadataResourceGroup) { $resource.resourceGroup = $MetadataResourceGroup }
     $site = @{
         id = $resource.id
         location = 'eastus'
@@ -113,7 +128,7 @@ function global:az {
     } elseif ($command -like 'resource show --ids*') {
         Write-Response @{ properties = @{ WorkspaceResourceId = $workspaceId } }
     } elseif ($command -like 'monitor log-analytics workspace show*') {
-        Write-Response @{ customerId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }
+        Write-Response @{ customerId = $customerId }
     } elseif ($command -like 'rest --method post*') {
         $bodyFile = $args[6].Substring(1)
         $body = Get-Content -Raw -Path $bodyFile | ConvertFrom-Json

@@ -8,14 +8,15 @@
  * vector — once installed, the agent obeys.
  *
  * This script scans templates/skills/** (canonical source) for patterns
- * that look like remote code execution. It also scans the starter sources
- * (templates/starter/**) and the generated starter payload. The starter's
+ * that look like remote code execution. It also scans hooks, repository
+ * scripts, plugin copies, starter sources, and the generated starter payload. The starter's
  * one-liners are an approved exception (FRD-0004, D-023): a download-then-run
  * line is allowed only in a generated start.md and only for the configured
  * raw installer URL.
  *
  * Fails CI if any are found. A reviewer-approved override can use an inline
- * `<!-- skill-lint: allow <reason> -->` comment on the same line, but PRs
+ * `<!-- skill-lint: allow <reason> -->` comment on the same line (or
+ * `# skill-lint: allow <reason>` in PowerShell and shell scripts), but PRs
  * with such overrides should call out the justification.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -32,12 +33,15 @@ const STARTER_RAW_BASE = starterSource
   ? `https://raw.githubusercontent.com/${starterSource.repository}/${starterSource.branch}/${starterSource.path}`
   : null;
 const ROOTS = [
-  { dir: SKILLS_ROOT, extensions: ['.md'] },
+  { dir: SKILLS_ROOT, extensions: ['.md', '.ps1', '.sh'] },
+  { dir: join(REPO_ROOT, 'templates', 'hooks'), extensions: ['.ps1', '.sh'] },
+  { dir: join(REPO_ROOT, '.github', 'plugins', 'azure-functions-skills'), extensions: ['.ps1', '.sh'] },
+  { dir: join(REPO_ROOT, 'scripts'), extensions: ['.ps1', '.sh'] },
   { dir: join(REPO_ROOT, 'templates', 'starter'), extensions: ['.md', '.sh', '.ps1'] },
   ...(STARTER_PAYLOAD ? [{ dir: join(REPO_ROOT, ...STARTER_PAYLOAD.split('/')), extensions: ['.md', '.sh', '.ps1'] }] : []),
 ];
 
-// Each pattern: { name, regex, reason }
+// Each pattern: { name, regex, reason, extensions? }
 const PATTERNS = [
   {
     name: 'curl-pipe-shell',
@@ -55,6 +59,12 @@ const PATTERNS = [
     reason: 'eval $(...) — dynamic shell execution of command output',
   },
   {
+    name: 'shell-string-evaluation',
+    regex: /\beval\b(?!\s+["']?\$\()/i,
+    reason: 'Shell string evaluation; use direct invocation',
+    extensions: ['.sh'],
+  },
+  {
     name: 'iex-invoke-expression',
     regex: /Invoke-Expression\s*[(`'"\s].*[Dd]ownload/i,
     reason: 'Invoke-Expression on downloaded content (PowerShell RCE pattern)',
@@ -63,6 +73,12 @@ const PATTERNS = [
     name: 'iex-shorthand',
     regex: /\biex\s*[(`'"\s].*[Dd]ownload/i,
     reason: 'iex on downloaded content (PowerShell RCE pattern)',
+  },
+  {
+    name: 'powershell-string-evaluation',
+    regex: /\b(?:Invoke-Expression|iex)\b/i,
+    reason: 'PowerShell string evaluation; use direct invocation',
+    extensions: ['.ps1'],
   },
   {
     name: 'base64-decode-execute',
@@ -101,6 +117,7 @@ const PATTERNS = [
 ];
 
 const ALLOW_COMMENT = /<!--\s*skill-lint:\s*allow\s+(.+?)\s*-->/i;
+const SHELL_ALLOW_COMMENT = /#\s*skill-lint:\s*allow\s+(.+)/i;
 
 const findings = [];
 
@@ -138,7 +155,8 @@ function walk(dir, extensions) {
       continue;
     }
     if (!entry.isFile()) continue;
-    if (!extensions.includes(extname(entry.name).toLowerCase())) continue;
+    const extension = extname(entry.name).toLowerCase();
+    if (!extensions.includes(extension)) continue;
     const rel = full.slice(REPO_ROOT.length + 1).replaceAll('\\', '/');
     const size = statSync(full).size;
     if (size > 1_000_000) continue;
@@ -147,9 +165,10 @@ function walk(dir, extensions) {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       for (const pattern of PATTERNS) {
+        if (pattern.extensions && !pattern.extensions.includes(extension)) continue;
         if (pattern.regex.test(line)) {
           // Check for allowlist override on the same line
-          const allow = line.match(ALLOW_COMMENT);
+          const allow = line.match(ALLOW_COMMENT) ?? (['.ps1', '.sh'].includes(extension) && line.match(SHELL_ALLOW_COMMENT));
           if (allow) continue;
           if (isApprovedStarterOneLiner(rel, line, pattern)) continue;
           findings.push({
@@ -168,11 +187,11 @@ function walk(dir, extensions) {
 for (const root of ROOTS) walk(root.dir, root.extensions);
 
 if (findings.length === 0) {
-  console.log('✅ Skill content lint: no risky shell/RCE patterns found in templates/skills/**, templates/starter/**, or the starter payload');
+  console.log('✅ Skill content lint: no risky shell/RCE patterns found in skills, hooks, scripts, plugin copies, or starter sources');
   process.exit(0);
 }
 
-console.error('❌ Skill content lint failed. Found high-risk patterns in skill markdown:');
+console.error('❌ Skill content lint failed. Found high-risk patterns in skill content:');
 console.error('');
 for (const f of findings) {
   console.error(`  ${f.file}:${f.line} [${f.pattern}]`);
@@ -184,5 +203,6 @@ console.error('Options:');
 console.error('  1. Remove the offending content from the skill.');
 console.error('  2. If the pattern is intentional documentation, add an inline marker:');
 console.error('         <!-- skill-lint: allow <one-sentence reason> -->');
+console.error('     In PowerShell or shell scripts, use: # skill-lint: allow <one-sentence reason>');
 console.error('     on the same line. PRs with allowlist comments require explicit reviewer attention.');
 process.exit(1);
