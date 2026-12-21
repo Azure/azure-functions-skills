@@ -47,6 +47,10 @@ function Test-ArmResourceId([string] $ResourceId, [string] $Provider, [string] $
     if ($ResourceType -and ($segments.Count -ne 8 -or $segments[6] -ine $ResourceType)) { return $false }
     for ($i = 5; $i -lt $segments.Count; $i++) {
         $segment = $segments[$i]
+        if ($i -eq 7 -and $Provider -ieq 'Microsoft.Insights' -and $ResourceType -ieq 'components') {
+            if ($segment.Length -gt 260 -or $segment -match '[%&\\?\p{Cc}]|[ .]\z') { return $false }
+            continue
+        }
         if ($segment -eq '.' -or $segment -eq '..' -or $segment.Trim() -ne $segment -or $segment -notmatch '\A[-\w.()~ ]+\z') { return $false }
         if (($i -eq 5 -or $i % 2 -eq 0) -and $segment -notmatch '\A[A-Za-z][A-Za-z0-9.]*\z') { return $false }
     }

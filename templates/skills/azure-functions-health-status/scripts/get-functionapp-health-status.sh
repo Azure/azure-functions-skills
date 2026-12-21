@@ -93,6 +93,10 @@ def arm(value, provider="", kind=""):
     if kind and (len(parts) != 8 or parts[6].casefold() != kind.casefold()):
         return False
     for index, part in enumerate(parts[5:], 5):
+        if index == 7 and provider.casefold() == "microsoft.insights" and kind.casefold() == "components":
+            if len(part) > 260 or part.endswith((" ", ".")) or any(char in "%&\\?" or unicodedata.category(char) == "Cc" for char in part):
+                return False
+            continue
         if part in (".", "..") or part.strip() != part or not part:
             return False
         if not all(char.isalnum() or unicodedata.category(char) in ("Mn", "Mc", "Pc") or char in "-_.()~ " for char in part):
