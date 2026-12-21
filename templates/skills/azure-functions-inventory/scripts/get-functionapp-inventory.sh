@@ -93,7 +93,7 @@ def arm(value, provider="", kind=""):
     for index, part in enumerate(parts[5:], 5):
         if part in (".", "..") or part.strip() != part or not part:
             return False
-        if not all(char.isalnum() or unicodedata.category(char) in ("Mn", "Mc", "Pc") or char in "-_.()~ " for char in part):
+        if not all(char.isalnum() or unicodedata.category(char) in ("Mn", "Mc", "Pc") or char in "-_.()~ +[]" for char in part):
             return False
         if (index == 5 or index % 2 == 0) and not re.fullmatch(r"[A-Za-z][A-Za-z0-9.]*", part):
             return False
