@@ -30,6 +30,7 @@ If subscription or resource group is unknown, discover them with Resource Graph.
    - Add `-SubscriptionId <sub>` and/or `-ResourceGroup <rg>` when known.
    - For Bash, use `-s <sub>` and/or `-g <resource-group>` when known.
    - Bash script requires Azure CLI plus a working `python3` or `python` executable for JSON shaping.
+   - The PowerShell script validates Function App and resource group names. Invalid names or a subscription that cannot be selected return a JSON error and exit nonzero; optional inventory data remains unavailable when Azure CLI cannot return it.
 3. If bundled script execution is unavailable, use `references/inventory-commands.md`.
 4. Report only inventory/specification data unless the user explicitly asks for health or telemetry.
 
