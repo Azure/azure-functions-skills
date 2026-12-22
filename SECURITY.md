@@ -57,7 +57,7 @@ D-023), bound to these controls:
 | --- | --- |
 | Source-of-truth integrity | Required CI checks (`lint`, `typecheck`, `verify:plugin-payload`, tests, build); branch protection on `main` |
 | Lifecycle-script ban | `scripts/lint-package-scripts.mjs` rejects `preinstall`/`postinstall`/etc. in package.json |
-| Skill content lint | `scripts/lint-skill-content.mjs` rejects `curl \| sh`, `eval $(...)`, base64-decode-execute, download-then-run, script blocks from downloaded content, and raw IPs in skill markdown and starter sources |
+| Skill content lint | `scripts/lint-skill-content.mjs` rejects `curl \| sh`, `eval $(...)`, base64-decode-execute, download-then-run, script blocks from downloaded content, and raw IPs in skill markdown and starter sources; it also scans PowerShell and shell scripts in skills, hooks, repository scripts, plugin copies, and starter sources |
 | NPM_TOKEN audit | `scripts/audit-npm-token.mjs` rejects publish-credential references in workflows or scripts |
 | Dependabot | Security advisories opened automatically |
 | Doctor skill as a defender for users | The `azure-functions-doctor` skill checks user-project supply-chain risk (lifecycle scripts, unpinned deps, missing lockfile, tracked `.env`, install-script deps) and semantic patterns (import-time side effects, fetch-then-eval, credential exfiltration, anti-analysis) |

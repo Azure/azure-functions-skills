@@ -7,20 +7,106 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-function Invoke-AzJson([string] $Command) {
-    $out = Invoke-Expression "$Command 2>`$null"
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { return $null }
-    try { return $out | ConvertFrom-Json } catch { return $null }
+function Get-FunctionAppNameKey([string] $Name) {
+    if ($Name.Length -lt 2 -or $Name.Length -gt 60) { return $null }
+    $ascii = $Name
+    if ($Name -notmatch '\A[A-Za-z0-9-]+\z') {
+        try {
+            $idn = New-Object System.Globalization.IdnMapping
+            $idn.UseStd3AsciiRules = $true
+            $ascii = $idn.GetAscii($Name)
+        } catch { return $null }
+    }
+    if ($ascii.Length -lt 2 -or $ascii.Length -gt 60 -or $ascii -notmatch '\A[A-Za-z0-9][A-Za-z0-9-]*[A-Za-z0-9]\z') { return $null }
+    return $ascii.ToLowerInvariant()
+}
+
+function Test-FunctionAppName([string] $Name) {
+    return $null -ne (Get-FunctionAppNameKey $Name)
+}
+
+function Test-ResourceGroupName([string] $Name) {
+    return $Name.Length -ge 1 -and $Name.Length -le 90 -and $Name -notmatch '\.\z' -and $Name -match '\A[-\w.()]+\z'
+}
+
+function Test-ArmGuid([string] $Value) {
+    return $Value -match '\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\z'
+}
+
+function Test-SubscriptionInput([string] $Value) {
+    return -not [string]::IsNullOrWhiteSpace($Value) -and $Value.Length -le 256 -and $Value -notmatch '\p{Cc}'
+}
+
+function Test-ArmResourceId([string] $ResourceId, [string] $Provider, [string] $ResourceType) {
+    if ($ResourceId.Length -gt 2048 -or $ResourceId -notmatch '\A/(?:[^/]+/)*[^/]+\z') { return $false }
+    $segments = $ResourceId.Substring(1).Split('/')
+    if ($segments.Count -lt 8 -or $segments.Count % 2 -ne 0) { return $false }
+    if ($segments[0] -ine 'subscriptions' -or $segments[2] -ine 'resourceGroups' -or $segments[4] -ine 'providers') { return $false }
+    if (-not (Test-ArmGuid $segments[1]) -or -not (Test-ResourceGroupName $segments[3])) { return $false }
+    if ($Provider -and $segments[5] -ine $Provider) { return $false }
+    if ($ResourceType -and ($segments.Count -ne 8 -or $segments[6] -ine $ResourceType)) { return $false }
+    for ($i = 5; $i -lt $segments.Count; $i++) {
+        $segment = $segments[$i]
+        if ($segment -eq '.' -or $segment -eq '..' -or $segment.Trim() -ne $segment -or $segment -notmatch '\A[-\w.()~ +\[\]]+\z') { return $false }
+        if (($i -eq 5 -or $i % 2 -eq 0) -and $segment -notmatch '\A[A-Za-z][A-Za-z0-9.]*\z') { return $false }
+    }
+    return $true
+}
+
+function Get-ArmRestUrl([string] $ResourceId, [string] $Suffix) {
+    $path = ($ResourceId.Substring(1).Split('/') | ForEach-Object { [uri]::EscapeDataString($_).Replace('%28', '(').Replace('%29', ')') }) -join '/'
+    return "https://management.azure.com/${path}${Suffix}"
+}
+
+function ConvertTo-KqlStringLiteral {
+    param([string] $Value)
+    $escaped = $Value.Replace('\', '\\').Replace("'", "\'")
+    $escaped = [regex]::Replace($escaped, '[\x00-\x1f\x7f]', {
+        param($match)
+        switch ([int][char]$match.Value) {
+            9 { return '\t' }
+            10 { return '\n' }
+            13 { return '\r' }
+            default { return '\u{0:x4}' -f [int][char]$match.Value }
+        }
+    })
+    return "'$escaped'"
+}
+
+function Write-DiagnosticError([string] $Message, [string] $Key, $Value) {
+    [pscustomobject]@{ error = $Message; $Key = $Value } | ConvertTo-Json -Depth 5
+    exit 1
+}
+
+function Invoke-AzJson([string[]] $Arguments) {
+    Get-Command az -ErrorAction Stop | Out-Null
+    $out = & az @Arguments -o json 2>$null
+    $exitCode = $LASTEXITCODE
+    if ($null -eq $exitCode -or $exitCode -ne 0) { return $null }
+    $text = $out -join "`n"
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    try { return $text | ConvertFrom-Json } catch { return $null }
+}
+
+function Set-AzSubscription([string] $Subscription) {
+    $arguments = @('account', 'set')
+    if ($Subscription.StartsWith('-')) { $arguments += "--subscription=$Subscription" }
+    else { $arguments += @('--subscription', $Subscription) }
+    try {
+        Get-Command az -ErrorAction Stop | Out-Null
+        & az @arguments | Out-Null
+        $exitCode = $LASTEXITCODE
+    } catch { return 1 }
+    if ($null -eq $exitCode) { return 1 }
+    return $exitCode
 }
 
 function Invoke-LogAnalyticsRest([string] $WorkspaceCustomerId, [string] $Kql) {
     if (-not $WorkspaceCustomerId) { return $null }
-    $tmp = Join-Path $env:TEMP ("la-query-{0}.json" -f ([guid]::NewGuid().ToString('N')))
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("la-query-{0}.json" -f ([guid]::NewGuid().ToString('N')))
     try {
         @{ query = $Kql } | ConvertTo-Json -Compress | Set-Content -Path $tmp -Encoding utf8
-        $resultText = az rest --method post --url "https://api.loganalytics.io/v1/workspaces/$WorkspaceCustomerId/query" --body "@$tmp" --headers "Content-Type=application/json" -o json 2>$null
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resultText)) { return $null }
-        $result = $resultText | ConvertFrom-Json
+        $result = Invoke-AzJson @('rest', '--method', 'post', '--url', "https://api.loganalytics.io/v1/workspaces/$WorkspaceCustomerId/query", '--body', "@$tmp", '--headers', 'Content-Type=application/json')
         if ($result.tables -and $result.tables.Count -gt 0) { return $result.tables[0].rows }
         return $null
     } catch {
@@ -30,50 +116,109 @@ function Invoke-LogAnalyticsRest([string] $WorkspaceCustomerId, [string] $Kql) {
     }
 }
 
-if ($SubscriptionId) { az account set --subscription $SubscriptionId | Out-Null }
+if (-not (Test-FunctionAppName $AppName)) {
+    Write-DiagnosticError 'Invalid Function App name' appName $AppName
+}
+if ($ResourceGroup -and -not (Test-ResourceGroupName $ResourceGroup)) {
+    Write-DiagnosticError 'Invalid resource group name' resourceGroup $ResourceGroup
+}
+if ($SubscriptionId -and -not (Test-SubscriptionInput $SubscriptionId)) {
+    Write-DiagnosticError 'Invalid Azure subscription input' subscriptionId $SubscriptionId
+}
+if ($Hours -le 0) {
+    Write-DiagnosticError 'Hours must be a positive integer' hours $Hours
+}
+if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
+    Write-DiagnosticError 'Azure CLI (az) is required' appName $AppName
+}
+
+if ($SubscriptionId) {
+    $subscriptionExitCode = Set-AzSubscription "$SubscriptionId"
+    if ($subscriptionExitCode -ne 0) {
+        Write-DiagnosticError 'Unable to select Azure subscription' subscriptionId $SubscriptionId
+    }
+}
 
 $resource = $null
 try {
     az config set extension.use_dynamic_install=yes_without_prompt | Out-Null
     az extension add --name resource-graph --upgrade --only-show-errors | Out-Null
-    $where = "type =~ 'microsoft.web/sites' and name =~ '$AppName'"
-    if ($ResourceGroup) { $where += " and resourceGroup =~ '$ResourceGroup'" }
+    $where = "type =~ 'microsoft.web/sites' and name =~ $(ConvertTo-KqlStringLiteral $AppName)"
+    if ($ResourceGroup) { $where += " and resourceGroup =~ $(ConvertTo-KqlStringLiteral $ResourceGroup)" }
     $query = "Resources | where $where | project name, id, resourceGroup, subscriptionId, location, kind, properties"
-    $graph = Invoke-AzJson "az graph query -q `"$query`" -o json"
+    $graph = Invoke-AzJson @('graph', 'query', '-q', $query)
     if ($graph -and $graph.data -and $graph.data.Count -gt 0) { $resource = $graph.data[0] }
 } catch { }
 
 if (-not $resource -and $SubscriptionId) {
-    $list = Invoke-AzJson "az resource list --name $AppName --resource-type Microsoft.Web/sites -o json"
+    $list = Invoke-AzJson @('resource', 'list', '--name', $AppName, '--resource-type', 'Microsoft.Web/sites')
     if ($list -and $list.Count -gt 0) { $resource = $list[0] }
 }
 
 if (-not $resource) {
-    [pscustomobject]@{ error = 'Function App not found'; appName = $AppName } | ConvertTo-Json -Depth 5
-    exit 1
+    Write-DiagnosticError 'Function App not found' appName $AppName
 }
 
-$SubscriptionId = $resource.subscriptionId
-$ResourceGroup = $resource.resourceGroup
-$ResourceId = $resource.id
-az account set --subscription $SubscriptionId | Out-Null
+[string] $ResourceId = $resource.id
+if (-not (Test-ArmResourceId $ResourceId 'Microsoft.Web' 'sites')) {
+    Write-DiagnosticError 'Invalid ARM resource ID' resourceId $ResourceId
+}
+$idSegments = $ResourceId.Substring(1).Split('/')
+if ((Get-FunctionAppNameKey $idSegments[7]) -ine (Get-FunctionAppNameKey $AppName)) {
+    Write-DiagnosticError 'ARM resource ID does not match the requested Function App' resourceId $ResourceId
+}
+if ((Test-ArmGuid $SubscriptionId) -and $SubscriptionId -ine $idSegments[1]) {
+    Write-DiagnosticError 'ARM subscription ID does not match resource ID' subscriptionId $SubscriptionId
+}
+if ($resource.subscriptionId) {
+    if (-not (Test-ArmGuid $resource.subscriptionId)) {
+        Write-DiagnosticError 'Invalid ARM subscription ID' subscriptionId $resource.subscriptionId
+    }
+    if ($resource.subscriptionId -ine $idSegments[1]) {
+        Write-DiagnosticError 'ARM subscription ID does not match resource ID' subscriptionId $resource.subscriptionId
+    }
+    $SubscriptionId = $resource.subscriptionId
+}
+elseif (-not $SubscriptionId) { $SubscriptionId = $idSegments[1] }
+if ($resource.resourceGroup) {
+    if (-not (Test-ResourceGroupName $resource.resourceGroup)) {
+        Write-DiagnosticError 'Invalid resource group name' resourceGroup $resource.resourceGroup
+    }
+    if ($resource.resourceGroup -ine $idSegments[3]) {
+        Write-DiagnosticError 'ARM resource group does not match resource ID' resourceGroup $resource.resourceGroup
+    }
+    $ResourceGroup = $resource.resourceGroup
+}
+elseif (-not $ResourceGroup) { $ResourceGroup = $idSegments[3] }
+if ($ResourceGroup -ine $idSegments[3]) {
+    Write-DiagnosticError 'ARM resource group does not match resource ID' resourceGroup $ResourceGroup
+}
+$subscriptionExitCode = Set-AzSubscription $SubscriptionId
+if ($subscriptionExitCode -ne 0) {
+    Write-DiagnosticError 'Unable to select Azure subscription' subscriptionId $SubscriptionId
+}
+$resourceGroupArgs = @('-g', "$ResourceGroup")
+if ($ResourceGroup -and $ResourceGroup.StartsWith('-')) { $resourceGroupArgs = @("--resource-group=$ResourceGroup") }
 
-$siteUrl = 'https://management.azure.com' + $ResourceId + '?api-version=2023-12-01'
-$site = Invoke-AzJson "az rest --method get --url `"$siteUrl`" -o json"
-if (-not $site) { $site = Invoke-AzJson "az functionapp show -g $ResourceGroup -n $AppName -o json" }
+$siteUrl = Get-ArmRestUrl "$ResourceId" '?api-version=2023-12-01'
+$site = Invoke-AzJson @('rest', '--method', 'get', '--url', $siteUrl)
+if (-not $site) { $site = Invoke-AzJson (@('functionapp', 'show') + $resourceGroupArgs + @('-n', $AppName)) }
 
-$planId = $site.properties.serverFarmId
+[string] $planId = $site.properties.serverFarmId
 if (-not $planId) { $planId = $site.serverFarmId }
+if ($planId -and -not (Test-ArmResourceId $planId 'Microsoft.Web' 'serverfarms')) {
+    Write-DiagnosticError 'Invalid ARM plan ID' planId $planId
+}
 $plan = if ($planId) {
-    $planUrl = 'https://management.azure.com' + $planId + '?api-version=2023-12-01'
-    Invoke-AzJson "az rest --method get --url `"$planUrl`" -o json"
+    $planUrl = Get-ArmRestUrl "$planId" '?api-version=2023-12-01'
+    Invoke-AzJson @('rest', '--method', 'get', '--url', $planUrl)
 } else { $null }
 
-$healthUrl = 'https://management.azure.com' + $ResourceId + '/providers/Microsoft.ResourceHealth/availabilityStatuses/current?api-version=2022-10-01'
-$health = Invoke-AzJson "az rest --method get --url `"$healthUrl`" -o json"
+$healthUrl = Get-ArmRestUrl "$ResourceId" '/providers/Microsoft.ResourceHealth/availabilityStatuses/current?api-version=2022-10-01'
+$health = Invoke-AzJson @('rest', '--method', 'get', '--url', $healthUrl)
 
-$funcs = Invoke-AzJson "az functionapp function list -g $ResourceGroup -n $AppName -o json"
-$functionSummary = @($funcs | ForEach-Object {
+$funcs = Invoke-AzJson (@('functionapp', 'function', 'list') + $resourceGroupArgs + @('-n', $AppName))
+$functionSummary = @($funcs | Where-Object { $null -ne $_ } | ForEach-Object {
     $binding = $_.config.bindings | Where-Object { $_.direction -eq 'In' } | Select-Object -First 1
     [pscustomobject]@{ function=($_.name -replace '^.*/',''); trigger=$binding.type; disabled=$_.isDisabled }
 })
@@ -82,7 +227,7 @@ $triggerCounts = @($functionSummary | Group-Object trigger, disabled | ForEach-O
 } | Sort-Object trigger, disabled)
 
 $metricNames = 'InstanceCount,CpuPercentage,AverageMemoryWorkingSet,OnDemandFunctionExecutionCount,OnDemandFunctionExecutionUnits,AlwaysReadyFunctionExecutionCount,AlwaysReadyFunctionExecutionUnits,AlwaysReadyUnits'
-$metricsRaw = Invoke-AzJson "az monitor metrics list --resource `"$ResourceId`" --metric `"$metricNames`" --interval PT1H --aggregation Average Total -o json"
+$metricsRaw = Invoke-AzJson @('monitor', 'metrics', 'list', '--resource', "$ResourceId", '--metric', $metricNames, '--interval', 'PT1H', '--aggregation', 'Average', 'Total')
 $metrics = @()
 if ($metricsRaw -and $metricsRaw.value) {
     $metrics = @($metricsRaw.value | ForEach-Object {
@@ -105,8 +250,8 @@ if ($metricsRaw -and $metricsRaw.value) {
     })
 }
 
-$activityRaw = Invoke-AzJson "az monitor activity-log list --resource-id `"$ResourceId`" --offset $($Hours)h --max-events 20 -o json"
-$activity = @($activityRaw | ForEach-Object {
+$activityRaw = Invoke-AzJson @('monitor', 'activity-log', 'list', '--resource-id', "$ResourceId", '--offset', "$($Hours)h", '--max-events', '20')
+$activity = @($activityRaw | Where-Object { $null -ne $_ } | ForEach-Object {
     [pscustomobject]@{
         time = $_.eventTimestamp
         operation = $_.operationName.value
@@ -117,17 +262,26 @@ $activity = @($activityRaw | ForEach-Object {
     }
 })
 
-$aiResourceId = $null
+[string] $aiResourceId = $null
 if ($site.tags) { $aiResourceId = $site.tags.'hidden-link: /app-insights-resource-id' }
-$workspaceResourceId = $null
-$workspaceCustomerId = $null
+[string] $workspaceResourceId = $null
+[string] $workspaceCustomerId = $null
 if ($aiResourceId) {
-    $ai = Invoke-AzJson "az resource show --ids `"$aiResourceId`" -o json"
+    if (-not (Test-ArmResourceId $aiResourceId 'Microsoft.Insights' 'components')) {
+        Write-DiagnosticError 'Invalid ARM Application Insights ID' resourceId $aiResourceId
+    }
+    $ai = Invoke-AzJson @('resource', 'show', '--ids', "$aiResourceId")
     $workspaceResourceId = $ai.properties.WorkspaceResourceId
     if (-not $workspaceResourceId) { $workspaceResourceId = $ai.properties.workspaceResourceId }
     if ($workspaceResourceId) {
-        $workspace = Invoke-AzJson "az monitor log-analytics workspace show --ids `"$workspaceResourceId`" -o json"
+        if (-not (Test-ArmResourceId $workspaceResourceId 'Microsoft.OperationalInsights' 'workspaces')) {
+            Write-DiagnosticError 'Invalid ARM workspace ID' resourceId $workspaceResourceId
+        }
+        $workspace = Invoke-AzJson @('monitor', 'log-analytics', 'workspace', 'show', '--ids', "$workspaceResourceId")
         $workspaceCustomerId = $workspace.customerId
+        if ($workspaceCustomerId -and -not (Test-ArmGuid $workspaceCustomerId)) {
+            Write-DiagnosticError 'Invalid Log Analytics workspace ID' workspaceCustomerId $workspaceCustomerId
+        }
     }
 }
 
@@ -135,11 +289,11 @@ $telemetry = $null
 if ($workspaceCustomerId) {
     $telemetry = [pscustomobject]@{
         workspaceResourceId = $workspaceResourceId
-        tableCounts7d = Invoke-LogAnalyticsRest $workspaceCustomerId "union withsource=TableName AppRequests, AppExceptions, AppTraces, AppDependencies | where TimeGenerated > ago(7d) | summarize Count=count(), Latest=max(TimeGenerated) by TableName | order by TableName"
-        requests = Invoke-LogAnalyticsRest $workspaceCustomerId "AppRequests | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Failed=countif(Success == false), AvgDurationMs=avg(DurationMs), P95DurationMs=percentile(DurationMs,95), Latest=max(TimeGenerated) by OperationName | order by Count desc | take 30"
-        exceptions = Invoke-LogAnalyticsRest $workspaceCustomerId "AppExceptions | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Latest=max(TimeGenerated) by OperationName, ProblemId, Type, OuterMessage | order by Count desc | take 20"
-        errorTraces = Invoke-LogAnalyticsRest $workspaceCustomerId "AppTraces | where TimeGenerated > ago($($Hours)h) | where SeverityLevel >= 2 | summarize Count=count(), Latest=max(TimeGenerated) by SeverityLevel, Message | order by Count desc | take 20"
-        dependencies = Invoke-LogAnalyticsRest $workspaceCustomerId "AppDependencies | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Failed=countif(Success == false), AvgDurationMs=avg(DurationMs), P95DurationMs=percentile(DurationMs,95), Latest=max(TimeGenerated) by Type, Target, Name | order by Failed desc, Count desc | take 20"
+        tableCounts7d = Invoke-LogAnalyticsRest "$workspaceCustomerId" "union withsource=TableName AppRequests, AppExceptions, AppTraces, AppDependencies | where TimeGenerated > ago(7d) | summarize Count=count(), Latest=max(TimeGenerated) by TableName | order by TableName"
+        requests = Invoke-LogAnalyticsRest "$workspaceCustomerId" "AppRequests | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Failed=countif(Success == false), AvgDurationMs=avg(DurationMs), P95DurationMs=percentile(DurationMs,95), Latest=max(TimeGenerated) by OperationName | order by Count desc | take 30"
+        exceptions = Invoke-LogAnalyticsRest "$workspaceCustomerId" "AppExceptions | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Latest=max(TimeGenerated) by OperationName, ProblemId, Type, OuterMessage | order by Count desc | take 20"
+        errorTraces = Invoke-LogAnalyticsRest "$workspaceCustomerId" "AppTraces | where TimeGenerated > ago($($Hours)h) | where SeverityLevel >= 2 | summarize Count=count(), Latest=max(TimeGenerated) by SeverityLevel, Message | order by Count desc | take 20"
+        dependencies = Invoke-LogAnalyticsRest "$workspaceCustomerId" "AppDependencies | where TimeGenerated > ago($($Hours)h) | summarize Count=count(), Failed=countif(Success == false), AvgDurationMs=avg(DurationMs), P95DurationMs=percentile(DurationMs,95), Latest=max(TimeGenerated) by Type, Target, Name | order by Failed desc, Count desc | take 20"
     }
 }
 
@@ -170,3 +324,4 @@ if ($workspaceCustomerId) {
         resourceHealthReturned = [bool]$health
     }
 } | ConvertTo-Json -Depth 30
+exit 0

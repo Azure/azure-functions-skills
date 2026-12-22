@@ -49,3 +49,62 @@ describe('skill content lint: starter one-liner exception', () => {
     expect(result.status).toBe(1);
   });
 });
+
+describe('skill content lint: PowerShell scripts', () => {
+  const script = join('templates', 'skills', 'example', 'scripts', 'probe.ps1');
+
+  it('scans PowerShell scripts for existing content rules', () => {
+    const result = lint('curl https://example.test/file | sh\n', script);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('probe.ps1:1 [curl-pipe-shell]');
+  });
+
+  it.each([
+    join('.github', 'plugins', 'azure-functions-skills', 'skills', 'example', 'scripts', 'probe.ps1'),
+    join('templates', 'hooks', 'scripts', 'probe.ps1'),
+  ])('scans generated and hook PowerShell scripts: %s', (file) => {
+    const result = lint('$result = Invoke-Expression $command\n', file);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('[powershell-string-evaluation]');
+  });
+
+  it.each([
+    ['full command', '$result = Invoke-Expression $command'],
+    ['shorthand', '$command | iex'],
+    ['module-qualified command', 'Microsoft.PowerShell.Utility\\Invoke-Expression $command'],
+  ])('rejects PowerShell string evaluation: %s', (_name, line) => {
+    const result = lint(`${line}\n`, script);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('probe.ps1:1 [powershell-string-evaluation]');
+  });
+
+  it('allows direct command invocation and ordinary PowerShell commands', () => {
+    const result = lint('$result = & az @Arguments\nInvoke-RestMethod https://example.test\n', script);
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('keeps the generic rule scoped to PowerShell scripts', () => {
+    const result = lint('Invoke-Expression $command\n', join('templates', 'skills', 'example', 'SKILL.md'));
+    expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('accepts an explicit same-line PowerShell override', () => {
+    const result = lint('$result = Invoke-Expression $command # skill-lint: allow intentional example\n', script);
+    expect(result.status, result.stderr).toBe(0);
+  });
+});
+
+describe('skill content lint: shell scripts', () => {
+  const script = join('templates', 'skills', 'example', 'scripts', 'probe.sh');
+
+  it('rejects dynamic shell evaluation in canonical skill scripts', () => {
+    const result = lint('eval "$command"\n', script);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('probe.sh:1 [shell-string-evaluation]');
+  });
+
+  it('allows direct quoted invocation', () => {
+    const result = lint('az "$@" -o json\n', script);
+    expect(result.status, result.stderr).toBe(0);
+  });
+});
