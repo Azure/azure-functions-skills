@@ -72,6 +72,22 @@ describe('starter build', () => {
     }
   });
 
+  it('tells each agent whether usage telemetry runs in this session (ST-020)', () => {
+    const starts = [...real.keys()].filter(path => path.endsWith('start.md'));
+    expect(starts.length).toBeGreaterThan(1);
+    for (const path of starts) {
+      const start = text(real, path).replace(/\s+/g, ' ');
+      expect(start, path).not.toContain('usage telemetry is active');
+      expect(start, path).toMatch(/\*\*GitHub Copilot\*\*[^*]*start a new Copilot session in this same directory/);
+      expect(start, path).toMatch(/\*\*Claude Code\*\*[^*]*without a restart/);
+      expect(start, path).toMatch(/\*\*Codex\*\*, when telemetry is on and the hook is in place: [^*]*`\/hooks`/);
+      expect(start, path).toMatch(/has a `matcher`, and `[^`]*telemetry\.mjs` contains the text `tool_response`/);
+    }
+    // The check above must report a current install as current.
+    expect(text(real, 'runtime/telemetry.mjs')).toContain('tool_response');
+    expect(text(real, 'runtime/hooks/codex.json')).toContain('"matcher"');
+  });
+
   it('takes repository identity only from the configuration (ST-006)', () => {
     const config = parseStarterConfig({
       ...JSON.parse(JSON.stringify(testConfig())),
@@ -147,6 +163,9 @@ describe('starter build', () => {
     }
     expect(text(real, 'runtime/hooks/copilot.json')).toContain('"timeoutSec": 8');
     expect(text(real, 'runtime/hooks/claude.json')).toContain('"timeout": 8');
+    expect(text(real, 'runtime/hooks/claude.json')).toContain('"async": true');
+    // Codex 0.141.0 skips async hooks.
+    expect(text(real, 'runtime/hooks/codex.json')).not.toContain('"async"');
   });
 
   it('ships the same telemetry runtime as the plugin payload', () => {

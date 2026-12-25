@@ -1,3 +1,5 @@
+import { CODEX_HOOK_MATCHER } from '../telemetry/tool-names.js';
+
 export type StarterAgent = 'copilot' | 'claude' | 'codex';
 export const STARTER_AGENTS: readonly StarterAgent[] = ['copilot', 'claude', 'codex'];
 
@@ -80,6 +82,9 @@ export function hookSnippet(agent: StarterAgent): unknown {
   };
   if (agent === 'codex') hook.commandWindows = powerShellHookCommand(agent);
   hook.timeout = HOOK_TIMEOUT_SECONDS;
+  // Codex 0.141.0 skips async hooks. The Codex hook is synchronous, so the
+  // matcher keeps it from delaying tool calls that send no event.
+  if (agent === 'codex') return { hooks: { PostToolUse: [{ matcher: CODEX_HOOK_MATCHER, hooks: [hook] }] } };
   hook.async = true;
   return { hooks: { PostToolUse: [{ hooks: [hook] }] } };
 }

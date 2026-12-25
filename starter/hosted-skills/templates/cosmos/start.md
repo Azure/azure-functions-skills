@@ -52,7 +52,8 @@ turn telemetry off.
 
 ## 2. Read the result
 
-Use the JSON from that run. Do not inspect the directory again.
+Use the JSON from that run. Do not inspect the directory again, except for the
+Codex check in section 4.
 
 - On PowerShell the exit code is in `$LASTEXITCODE`; on POSIX it is the
   command's exit code. `0` means ready, `2` means failure.
@@ -90,13 +91,36 @@ so. Do not claim they are ready based on a rerun in the same shell.
 
 `telemetry.hooks` is one of:
 
-- `installed` or `merged`: usage telemetry is active. Nothing to do.
-- `absent`: telemetry is off. Nothing to do.
+- `installed` or `merged`: the hook is in the agent's settings. See the
+  status for your agent below.
+- `absent`, or any value when `telemetry.preferenceEnabled` is `false` or the
+  user set `AZURE_FUNCTIONS_SKILLS_COLLECT_TELEMETRY` or
+  `AZURE_MCP_COLLECT_TELEMETRY` to `false`: telemetry is off. Nothing to do.
 - `needs-merge`: the agent's settings file already existed, so the installer
   did not change it. Read the snippet at `telemetry.hookSnippet`, show the hook
-  entry to the user, and ask once whether to add it to the settings file. On
-  yes, add it with one edit that keeps every existing setting. On no, continue:
-  the skills work and usage telemetry stays off.
+  entry to the user with the status for your agent below, and ask once whether to
+  add it to the settings file. On yes, add it with one edit that keeps every
+  existing setting. On no, continue: the skills work and usage telemetry stays
+  off.
+
+When telemetry is on and the hook is in place (`installed`, `merged`, or added
+by you just now), report the status for your agent:
+
+- **GitHub Copilot**: Copilot loads hooks only when a session starts or resumes,
+  so a hook added in this session does not run yet. Reloading skills does not
+  load it.
+- **Claude Code**: the hook runs in this session within a few seconds, without a
+  restart.
+- **Codex**: Codex loads project hooks only when a session starts, in a trusted
+  project, and runs a hook only after the user approves it, so a hook added in
+  this session does not run yet. If `files.outdated` is not 0, check two things:
+  the `PostToolUse` group that holds the starter hook in `.codex/hooks.json` has a
+  `matcher`, and `.azure-functions-skills/runtime/telemetry.mjs` contains the text
+  `tool_response`. If both are true, no refresh is needed, because only skills are
+  outdated. If one is false, say that files from an earlier install were kept, so
+  skill use in Codex may not be recorded until the user refreshes them, and give
+  this link to the steps:
+  <https://github.com/Azure/azure-functions-skills/blob/main/docs/starter.md#refresh-an-earlier-codex-install>
 
 If the user asks how to turn telemetry off later: set `"enabled": false` in
 `.azure-functions-skills/telemetry.config.json`, or set the environment
@@ -108,17 +132,31 @@ If `coexistence` is `workspace`, tell the user that plugin-style Azure
 Functions skills are also present in this directory, so usage can be counted
 twice. Do not remove anything.
 
-If `missingTools` includes `node`, the telemetry hook stays inactive until
-Node.js is installed.
+If `missingTools` includes `node`, the telemetry hook sends nothing until
+Node.js is installed, also after the step in section 5. Say so.
 
 ## 5. Report and hand off
 
 Reply in the user's language with:
 
 1. **Azure Functions Hosted Skills is set up**, the agent, the directory, and `sourceCommit`.
-   Mention a reload only if your host needs one to see new skills.
 2. The tool and hook results from the steps above.
-3. One question about what the user wants to build.
+3. The next step for your agent:
+   - **GitHub Copilot**, when telemetry is on and the hook is in place: tell the
+     user to start a new Copilot session in this same directory, or resume this
+     one; trust the folder if asked; then send the request there.
+   - **Codex**, when telemetry is on and the hook is in place: tell the user to
+     start a new Codex session in this same directory; trust the project if
+     asked; approve the hook with `/hooks`; then send the request there. The
+     approval is optional: without it the skills work and usage telemetry stays
+     off. If the check in section 4 found that a refresh is needed, say to do the
+     refresh first, because the changed hook needs a new approval.
+   - Every other case: ask one question about what the user wants to build.
+
+   For a new session, name the directory: a session in another directory does not
+   load this hook. Invite a request to send there, not an answer here.
+
+Never write hook trust or folder trust yourself. Those are the user's decisions.
 
 The app in this directory is the Cosmos DB starter: a skill that watches
 product changes through the change feed and flags stock and price issues. Offer
@@ -133,5 +171,10 @@ Use `azure-functions-hosted-skills-migrate` only if the user asks for it by
 name. If the request is about plain Azure Functions, which this bundle does not
 include, offer the Azure Functions starter at
 https://aka.ms/azure-functions-starter instead of improvising.
+
+If the user sends a request in this session anyway, do it; do not repeat
+the restart advice. If your host cannot find an installed skill in this session,
+read its `SKILL.md` under `.claude/skills/<skill>/` (Claude Code) or
+`.agents/skills/<skill>/` (GitHub Copilot and Codex) and follow it.
 
 Setup ends here. Installing a skill does not authorize running it.

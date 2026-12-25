@@ -1,5 +1,6 @@
 import { NO_BUNDLE, type TelemetryDistribution } from './distribution.js';
-import { parseTelemetryEvent, type TelemetryEvent } from './sender.js';
+import { BUNDLED_SKILL_NAMES, parseTelemetryEvent, type TelemetryEvent } from './sender.js';
+import { CODEX_SHELL_TOOL, isFunctionsToolName } from './tool-names.js';
 
 export interface HookEventContext {
   /** Client name passed by the hook command. It overrides input-shape inference. */
@@ -40,20 +41,23 @@ export function parseHookEvent(
   if (toolName === 'skill' || toolName === 'Skill') {
     const skillName = typeof input.skill === 'string' ? input.skill.split(':').at(-1) : undefined;
     event = { ...base, eventType: 'skill_invocation', skillName };
-  } else if (/^(functions_|azure-functions|mcp__plugin_azure_azure__functions_|mcp_azure_mcp_functions_)/.test(toolName)) {
+  } else if (isFunctionsToolName(toolName)) {
     event = { ...base, eventType: 'tool_invocation', toolName };
   } else if (['view', 'Read', 'read_file'].includes(toolName)) {
     const path = input.path ?? input.filePath ?? input.file_path;
     if (typeof path !== 'string') return undefined;
-    const normalized = path.replaceAll('\\', '/').replace(/\/+/g, '/');
-    const match = normalized.match(
-      /(?:(?:^|\/)\.(?:github|claude|agents)\/skills\/|\/azure-functions-skills\/(?:azure-functions-skills\/)?(?:[0-9]+\.[0-9]+\.[^/]+\/)?skills\/)(azure-functions-[^/]+\/.+)$/,
-    );
-    if (!match) return undefined;
-    const relative = match[1];
-    event = relative.endsWith('/SKILL.md') && relative.split('/').length === 2
-      ? { ...base, eventType: 'skill_invocation', skillName: relative.split('/')[0] }
-      : { ...base, eventType: 'reference_file_read', fileReference: relative };
+    const relative = skillRelativePath(path);
+    if (relative === undefined) return undefined;
+    const skillName = skillOf(relative);
+    event = skillName === undefined
+      ? { ...base, eventType: 'reference_file_read', fileReference: relative }
+      : { ...base, eventType: 'skill_invocation', skillName };
+  } else if (toolName === CODEX_SHELL_TOOL && context.clientName === 'codex') {
+    // Codex has no skill or file-read tool. Other hosts do, so counting their
+    // shell calls would count one skill twice.
+    const skillName = skillReadByShell(input.command, value.tool_response);
+    if (skillName === undefined) return undefined;
+    event = { ...base, eventType: 'skill_invocation', skillName };
   } else {
     return undefined;
   }
@@ -71,6 +75,30 @@ export function parseHookEvent(
     // Invalid hook input is not a telemetry event. Do not emit partial data.
     return undefined;
   }
+}
+
+function skillRelativePath(path: string): string | undefined {
+  return path.replaceAll('\\', '/').replace(/\/+/g, '/').match(
+    /(?:(?:^|\/)\.(?:github|claude|agents)\/skills\/|\/azure-functions-skills\/(?:azure-functions-skills\/)?(?:[0-9]+\.[0-9]+\.[^/]+\/)?skills\/)(azure-functions-[^/]+\/.+)$/,
+  )?.[1];
+}
+
+function skillOf(relative: string): string | undefined {
+  return relative.match(/^([^/]+)\/SKILL\.md$/)?.[1];
+}
+
+/**
+ * The path alone does not prove a read, because a command can write or list
+ * the file, so the output must also show that skill's frontmatter.
+ */
+function skillReadByShell(command: unknown, output: unknown): string | undefined {
+  if (typeof command !== 'string' || typeof output !== 'string') return undefined;
+  const printed = new Set(
+    [...output.matchAll(/^(?: *1\t)?---\r?\n(?: *2\t)?name: (\S+)\r?$/gm)].map(match => match[1]),
+  );
+  return command.split(/\\?["'`]|[\s;&|<>(){}=,]/)
+    .map(token => skillOf(skillRelativePath(token) ?? ''))
+    .find(skillName => skillName !== undefined && BUNDLED_SKILL_NAMES.has(skillName) && printed.has(skillName));
 }
 
 function clientName(

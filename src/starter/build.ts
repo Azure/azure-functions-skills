@@ -239,6 +239,7 @@ function renderStart(input: StarterBuildInput, name: string, bundle: StarterBund
     : bundleHandoff;
   return substitute(startTemplate, {
     '{{TITLE}}': bundle.title,
+    '{{REPOSITORY}}': input.config.source.repository,
     '{{BRANCH}}': input.config.source.branch,
     '{{POWERSHELL_COMMAND}}': powerShellCommand(input, name, template, '<agent>'),
     '{{POSIX_COMMAND}}': posixCommand(input, name, template, '<agent>'),

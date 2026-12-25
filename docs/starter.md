@@ -143,6 +143,43 @@ So a rerun after `main` moved, or a second bundle from a later commit, is safe.
 The installer never overwrites a file. An update mode that replaces `outdated`
 files is planned after version 1.
 
+### Refresh an earlier Codex install
+
+A rerun keeps the runtime and the `.codex/hooks.json` of an earlier install. If
+that install predates skill detection in Codex, the runtime records no skill use
+there. Codex 0.141.0 also skips its hook, because the hook is asynchronous.
+Copilot and Claude Code keep working with the earlier files.
+
+You need a refresh when at least one of these is true:
+
+- In `.codex/hooks.json`, the `PostToolUse` group that holds the starter hook has
+  no `matcher`.
+- `.azure-functions-skills/runtime/telemetry.mjs` does not contain the text
+  `tool_response`.
+
+To refresh the files:
+
+1. Delete `.azure-functions-skills/runtime/` and
+   `.azure-functions-skills/hooks/codex.json`. Keep the `.json` files directly in
+   `.azure-functions-skills/`. They hold the install records and your telemetry
+   preference, and without a record the rerun can stop with `conflict`.
+2. If `.codex/hooks.json` contains only the starter hook, delete it. Otherwise,
+   keep it.
+3. Run the Codex command for your bundle again.
+4. If you kept `.codex/hooks.json`, remove the old starter hook object from it.
+   That object is the one whose `command` contains
+   `.azure-functions-skills/runtime/telemetry.mjs`. Keep your other hooks, and
+   remove the group only if it is now empty. Then add the whole `PostToolUse`
+   group from `.azure-functions-skills/hooks/codex.json`, including its `matcher`,
+   as a new group.
+5. Start a new Codex session in the same directory, and approve the hook with
+   `/hooks`. A changed hook needs a new approval.
+
+These steps do not change the installed skills. The report can still count them in
+`files.outdated`, but the two checks above no longer ask for a refresh. To update
+a skill too, delete its directory under
+`.agents/skills/` before step 3. That deletes your edits to the skill.
+
 ## Telemetry hook
 
 The hook command is `node -e` with a POSIX and a PowerShell form. It walks from
@@ -159,8 +196,35 @@ nothing. Without Node.js, or without the runtime, it does nothing.
 | `merged` | The user-owned settings file contains the starter hook. |
 | `absent` | Telemetry is off, so no hook was written. |
 
+`installed` and `merged` describe the hook file. The hook runs only after the
+agent loads it:
+
+| Agent | To activate the hook |
+| --- | --- |
+| GitHub Copilot | Start a new session in the same directory, or resume the current one. Trust the folder if asked. Reloading skills is not enough. |
+| Claude Code | Nothing. The running session loads the hook within a few seconds. |
+| Codex | Start a new session in the same directory, trust the project, and approve the hook with `/hooks`. |
+
+The Codex hook is synchronous, because Codex 0.141.0 skips asynchronous hooks.
+Its matcher limits it to shell commands and to the MCP tool names that the runtime
+counts. These names start with `functions_`, `azure-functions`,
+`mcp__plugin_azure_azure__functions_`, or `mcp_azure_mcp_functions_`. The same
+tools under another server name, such as `mcp__azure__functions_*`, do not start
+the hook and are not counted. Codex waits about 0.7 seconds for the hook after each
+matching call, measured on Windows. If the telemetry endpoint does not answer, a
+call that sends an event waited up to 5.7 seconds. That maximum was measured on an
+earlier commit of this change, before the matcher. Other tool calls do not start
+the hook. A rerun does not update the hook of an earlier
+install. See
+[Refresh an earlier Codex install](#refresh-an-earlier-codex-install).
+
 Usage events from the starter carry `distribution: starter` and the name of the
 bundle that installed the skill.
+
+Codex reads skills through its shell. For Codex, the hook checks on your machine
+whether a shell command names an installed Azure Functions `SKILL.md` and its
+output contains the first lines of that file. The event contains the skill name,
+not the command or the output.
 
 ## Opt-out
 
@@ -173,6 +237,9 @@ Checked before any request, by both the installer and the hook runtime:
    `.github/hooks/`, `.claude/hooks/`, and `.codex/hooks/` `telemetry.config.json`
    files in the destination and every ancestor. `"enabled": false`, invalid, or
    unreadable means disabled.
+
+After you opt out, Codex still runs an installed hook, which then sends nothing. To
+avoid the wait too, remove the starter hook object from `.codex/hooks.json`.
 
 An existing preference file is never rewritten. Telemetry never changes the
 setup result.
