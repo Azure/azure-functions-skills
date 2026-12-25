@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { sha256 } from '../src/starter/build.js';
 import { hookSnippet } from '../src/starter/hooks.js';
@@ -19,13 +19,14 @@ const TIMEOUT = 240_000;
 let temp: string;
 let starterX: string;
 let starterY: string;
+let starterAsync: string;
 let counter = 0;
 
 beforeAll(() => {
   temp = createTempDir('af-starter-bootstrap ');
   starterX = writeFixture(buildFixture(), join(temp, 'payload x'));
   // Commit Y changes one skill file and the runtime bytes.
-  const y = buildFixture({ runtime: { ...FAKE_RUNTIME, code: 'export async function runHook() { /* y */ }\n' } });
+  const y = buildFixture({ runtime: { ...FAKE_RUNTIME, code: 'export async function runHook() { /* y tool_response */ }\n' } });
   const skillPath = 'functions/skills/azure-functions-help/SKILL.md';
   const changed = Buffer.concat([y.get(skillPath) as Buffer, Buffer.from('\nChanged at commit Y.\n')]);
   y.set(skillPath, changed);
@@ -33,6 +34,16 @@ beforeAll(() => {
     .replace(/^(agents|claude)\t[0-9a-f]{64}\t(skills\/azure-functions-help\/SKILL\.md)\t/gm, `$1\t${sha256(changed)}\t$2\t`);
   y.set('functions/files.tsv', Buffer.from(manifest));
   starterY = writeFixture(y, join(temp, 'payload y'));
+  // Commit X with the Codex hook that earlier starters wrote.
+  const earlier = buildFixture();
+  const codexHook = earlier.get('runtime/hooks/codex.json') as Buffer;
+  const asyncHook = Buffer.from(codexHook.toString('utf-8')
+    .replace(/ *"matcher": .*\n/, '')
+    .replace(/("type": "command",)/, '$1\n            "async": true,'));
+  earlier.set('runtime/hooks/codex.json', asyncHook);
+  earlier.set('runtime/files.tsv', Buffer.from((earlier.get('runtime/files.tsv') as Buffer).toString('utf-8')
+    .replaceAll(sha256(codexHook), sha256(asyncHook))));
+  starterAsync = writeFixture(earlier, join(temp, 'payload async'));
 });
 
 afterAll(() => removeDir(temp));
@@ -106,6 +117,63 @@ describe.each(SHELLS)('starter bootstrap (%s)', (shell: Shell) => {
     expect(readFileSync(help).equals(helpBefore)).toBe(true);
     expect(readFileSync(edited, 'utf-8')).toBe('my edit\n');
     expect(moved.json.installed).toEqual({ bundleCommit: X, runtimeCommit: X });
+  }, TIMEOUT);
+
+  it('refreshes an earlier Codex install with the steps in docs/starter.md (ST-016, ST-020)', async () => {
+    const destination = workspace('refresh');
+    const state = join(destination, '.azure-functions-skills');
+    const hook = join(destination, '.codex', 'hooks.json');
+    const runtime = join(state, 'runtime', 'telemetry.mjs');
+    const run = async (starter: string, commit: string) => {
+      const result = await runBootstrap(shell, starter, { destination, agent: 'codex', commit });
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      return result.json;
+    };
+    // The check in start.md and docs/starter.md.
+    const needsRefresh = () => {
+      const { hooks } = JSON.parse(readFileSync(hook, 'utf-8')) as { hooks: { PostToolUse: { matcher?: string; hooks: { command: string }[] }[] } };
+      const group = hooks.PostToolUse.find(item => item.hooks.some(({ command }) => command.includes('.azure-functions-skills/runtime/telemetry.mjs')));
+      return group?.matcher === undefined || !readFileSync(runtime, 'utf-8').includes('tool_response');
+    };
+    await run(starterAsync, X);
+    const earlierHook = readFileSync(hook, 'utf-8');
+    expect(earlierHook).toContain('"async": true');
+
+    // A plain rerun keeps the earlier runtime, hook snippet, help skill, and hook file.
+    const rerun = await run(starterY, Y);
+    expect(rerun).toMatchObject({
+      files: { created: 0, outdated: 3 }, installed: { bundleCommit: X, runtimeCommit: X }, telemetry: { hooks: 'merged' },
+    });
+    expect(readFileSync(hook, 'utf-8')).toBe(earlierHook);
+    expect(readFileSync(runtime, 'utf-8')).not.toContain('/* y ');
+    expect(needsRefresh()).toBe(true);
+
+    // A hook file with other settings stays; the snippet that replaces its entry is refreshed.
+    rmSync(join(state, 'runtime'), { recursive: true });
+    rmSync(join(state, 'hooks', 'codex.json'));
+    expect(await run(starterY, Y)).toMatchObject({
+      files: { outdated: 1 }, installed: { bundleCommit: X, runtimeCommit: Y }, telemetry: { hooks: 'merged' },
+    });
+    expect(readFileSync(hook, 'utf-8')).toBe(earlierHook);
+    expect(readFileSync(runtime, 'utf-8')).toContain('/* y ');
+    expect(JSON.parse(readFileSync(join(state, 'hooks', 'codex.json'), 'utf-8'))).toEqual(hookSnippet('codex'));
+    expect(needsRefresh()).toBe(true);
+
+    // With the new group next to the user's own hook, only the outdated skill is left.
+    const own = { hooks: [{ type: 'command', command: 'echo own' }] };
+    const snippet = hookSnippet('codex') as { hooks: { PostToolUse: unknown[] } };
+    writeFileSync(hook, JSON.stringify({ hooks: { PostToolUse: [own, ...snippet.hooks.PostToolUse] } }));
+    expect(await run(starterY, Y)).toMatchObject({ files: { outdated: 1 }, telemetry: { hooks: 'merged' } });
+    expect(needsRefresh()).toBe(false);
+
+    // A hook file with only the starter entry, and a skill, are recreated after deletion.
+    rmSync(hook);
+    rmSync(join(destination, '.agents', 'skills', 'azure-functions-help'), { recursive: true });
+    expect(await run(starterY, Y)).toMatchObject({
+      files: { outdated: 0, modified: 0 }, installed: { bundleCommit: Y, runtimeCommit: Y }, telemetry: { hooks: 'installed' },
+    });
+    expect(JSON.parse(readFileSync(hook, 'utf-8'))).toEqual(hookSnippet('codex'));
+    expect(await run(starterY, Y)).toMatchObject({ files: { created: 0, outdated: 0, modified: 0 } });
   }, TIMEOUT);
 
   it('installs two bundles from different commits in either order (ST-005)', async () => {

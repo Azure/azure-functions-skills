@@ -155,8 +155,9 @@ Usage events accept allowlisted skill/tool names, relative allowlisted Azure
 Functions skill-file paths, client name, session id, timestamp, how the skills
 were installed (`plugin`, `workspace`, or `starter`), and the starter bundle name. They do not
 include file contents, prompts, raw tool arguments, credentials, or absolute
-paths. The sender uses the Azure Functions team's Application Insights resource,
-not Azure MCP.
+paths. In Codex, the starter hook checks shell commands and their output locally
+and sends only the skill name. The sender uses the Azure Functions team's
+Application Insights resource, not Azure MCP.
 
 ### Deployment observation event
 

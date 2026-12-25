@@ -10,6 +10,7 @@ import {
 } from './config.js';
 import { isNormalizedResourceType } from './arm-deployments.js';
 import { isBundleName, TELEMETRY_DISTRIBUTIONS, type TelemetryDistribution } from './distribution.js';
+import { isFunctionsToolName } from './tool-names.js';
 
 const EVENT_NAME = 'AzureFunctionsSkillsPluginExecuted';
 export const DEPLOYMENT_OBSERVED_EVENT_NAME = 'azure_deployment_observed';
@@ -488,13 +489,6 @@ export function isConfiguredConnectionString(connectionString: string): boolean 
 export function isOptedOut(environment: TelemetryEnvironment): boolean {
   return environment.AZURE_FUNCTIONS_SKILLS_COLLECT_TELEMETRY?.toLowerCase() === 'false'
     || environment.AZURE_MCP_COLLECT_TELEMETRY?.toLowerCase() === 'false';
-}
-
-function isFunctionsToolName(toolName: string): boolean {
-  return toolName.startsWith('functions_')
-    || toolName.startsWith('azure-functions')
-    || toolName.startsWith('mcp__plugin_azure_azure__functions_')
-    || toolName.startsWith('mcp_azure_mcp_functions_');
 }
 
 function isBundledFileReference(fileReference: string): boolean {

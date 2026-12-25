@@ -263,7 +263,7 @@ filter reports by `Plugin_Distribution`. Version 1 has no de-duplication.
 
 | Event type | Trigger | Dimensions |
 | --- | --- | --- |
-| `skill_invocation` | `skill`/`Skill` invokes a bundled Azure Functions skill, or its `SKILL.md` is read from a recognized plugin path. | `timestamp`, `client-name`, `session-id`, `skill-name` |
+| `skill_invocation` | `skill`/`Skill` invokes a bundled Azure Functions skill, or its `SKILL.md` is read from a recognized plugin path. In Codex with the starter hook, a shell command that names that `SKILL.md` and prints its first lines counts as the read (FRD-0004, ST-021). | `timestamp`, `client-name`, `session-id`, `skill-name` |
 | `tool_invocation` | Azure Functions MCP tool names such as `functions_template_get`, `functions_project_get`, or host-prefixed equivalents are called. | `timestamp`, `client-name`, `session-id`, `tool-name` |
 | `reference_file_read` | A non-`SKILL.md` file is read under a bundled Azure Functions skill directory. | `timestamp`, `client-name`, `session-id`, `file-reference` |
 | `azure_deployment_observed` | The `azure-functions-deploy` or `azure-functions-hosted-skills` skill collects once after a supported `azd up` / standalone `azd provision` succeeds and a current ARM deployment confirms it. | `skill`, `operation`, `result`, `resourceTypes`, `deploymentKind`, `agent`, `skillsVersion` |

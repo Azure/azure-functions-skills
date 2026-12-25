@@ -97,6 +97,25 @@ with LF line endings so that every file hash is the same on every OS. Do not edi
 `starter/` by hand. Moving the skills to another repository is a change to
 `source` in `starter.config.json`, a rebuild, and an update of the aka.ms links.
 
+### Test telemetry in a real agent
+
+`tests/starter-hook.test.ts` runs the hook command directly.
+`tests/starter-codex-host.test.ts` checks that a real Codex loads the hook. A
+local server replaces the model and the telemetry endpoint, so the test needs no
+sign-in and sends nothing. It uses a temporary `CODEX_HOME`, not yours. CI skips
+it. Run it after a change to the hook, its matcher, or the hook parser:
+
+```powershell
+$env:AF_TEST_CODEX_BIN = 'C:\path\to\codex.exe'
+npx vitest run tests/starter-codex-host.test.ts
+```
+
+Set `AF_TEST_CODEX_BIN` to an executable or to the `.js` entry point, not to a
+`.cmd` or `.ps1` launcher. The test uses the `gpt-5.5` model settings, with which
+Codex calls each tool directly. Newer models call tools from an `exec` script. To
+cover that form, run the test again with a newer Codex and
+`$env:AF_TEST_CODEX_MODEL = 'gpt-6.2-sol'`.
+
 ### Update an app template
 
 A bundle with `templates` ships a cached copy of a sample app per template

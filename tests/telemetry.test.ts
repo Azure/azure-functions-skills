@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -45,6 +45,11 @@ describe('parseTelemetryEvent', () => {
     const skillNames = readdirSync(join(import.meta.dirname, '..', 'templates', 'skills'))
       .sort();
     expect([...BUNDLED_SKILL_NAMES].sort()).toEqual(skillNames);
+  });
+
+  it.each([...BUNDLED_SKILL_NAMES])('starts %s/SKILL.md with the frontmatter that identifies a shell read in Codex', name => {
+    const content = readFileSync(join(import.meta.dirname, '..', 'templates', 'skills', name, 'SKILL.md'), 'utf-8');
+    expect(content.split(/\r?\n/).slice(0, 2)).toEqual(['---', `name: ${name}`]);
   });
 
   it('accepts the sanitized telemetry contract', () => {
