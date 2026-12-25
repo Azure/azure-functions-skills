@@ -498,10 +498,10 @@ overcount is accepted: such commands are rare, and a parser for two shells
 also missed real reads. The human owner has not reviewed this method yet (D-042).
 
 The runtime undercounts in these cases: one command that reads several skills
-counts one, a path that is relative to the skill directory counts none, and a
-reference file that the shell reads sends no `reference_file_read` event. The
-plugin and workspace hooks do not pass a client, so they do not count Codex shell
-reads.
+counts only the first bundled one, a path that is relative to the skill
+directory counts none, and a reference file that the shell reads sends no
+`reference_file_read` event. The plugin and workspace hooks do not pass a
+client, so they do not count Codex shell reads.
 
 ### Trust boundaries
 

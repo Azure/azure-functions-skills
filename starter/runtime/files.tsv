@@ -1,4 +1,4 @@
-common	32f14c031f2906ffc0f15d1d6adfaad800036a17ae2ea58574d69a6c4cdad058	telemetry.mjs	.azure-functions-skills/runtime/telemetry.mjs
+common	989b0df1c5c7ef126582c6e2e3942a90eb9e6c4732de119f8b926e8f427886a8	telemetry.mjs	.azure-functions-skills/runtime/telemetry.mjs
 common	0395e3c7d415de7cecda72e2b331ce4a24a697d22e5299fb26e7812ea2d22141	package.json	.azure-functions-skills/runtime/package.json
 common	fdc673dca10d629e97b29c61418fbb49316a7e2a94df02b3658ff02d19220cfb	THIRD-PARTY-NOTICES.txt	.azure-functions-skills/runtime/THIRD-PARTY-NOTICES.txt
 common	6fdaa4d79b5553abb4a20febd08fe700ab74f1d47c0bfe85839554fb6cf60bbb	vendor/applicationinsights/package.json	.azure-functions-skills/runtime/vendor/applicationinsights/package.json

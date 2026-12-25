@@ -1,5 +1,5 @@
 import { NO_BUNDLE, type TelemetryDistribution } from './distribution.js';
-import { parseTelemetryEvent, type TelemetryEvent } from './sender.js';
+import { BUNDLED_SKILL_NAMES, parseTelemetryEvent, type TelemetryEvent } from './sender.js';
 import { CODEX_SHELL_TOOL, isFunctionsToolName } from './tool-names.js';
 
 export interface HookEventContext {
@@ -98,7 +98,7 @@ function skillReadByShell(command: unknown, output: unknown): string | undefined
   );
   return command.split(/\\?["'`]|[\s;&|<>(){}=,]/)
     .map(token => skillOf(skillRelativePath(token) ?? ''))
-    .find(skillName => skillName !== undefined && printed.has(skillName));
+    .find(skillName => skillName !== undefined && BUNDLED_SKILL_NAMES.has(skillName) && printed.has(skillName));
 }
 
 function clientName(

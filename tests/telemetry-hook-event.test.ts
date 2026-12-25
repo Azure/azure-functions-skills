@@ -165,6 +165,13 @@ describe('parseHookEvent for Codex shell reads (ST-021)', () => {
       .toMatchObject({ skillName: 'azure-functions-help' });
   });
 
+  it('reports the bundled skill when a command reads an unbundled one first', () => {
+    const unbundled = '.agents/skills/azure-functions-private/SKILL.md';
+    const event = parse(shellCall(`cat ${unbundled} ${SKILL}`, `---\nname: azure-functions-private\n---\n${CONTENT}`));
+    expect(event).toMatchObject({ eventType: 'skill_invocation', skillName: 'azure-functions-help' });
+    expect(JSON.stringify(event)).not.toContain('azure-functions-private');
+  });
+
   it.each([
     ['claude-code', 'Bash'], ['copilot-cli', 'bash'], ['copilot-cli', 'powershell'], ['copilot-cli', 'Bash'], [undefined, 'Bash'],
   ])('does not count shell reads from %s through %s, which report skills by their own tools', (clientName, toolName) => {
